@@ -1069,6 +1069,8 @@
     thinking: { texto: "pensando", mistura: 0.55, agitacao: 1 },
     speaking: { texto: "falando", mistura: 1, agitacao: 0.6 },
     offline: { texto: "sem conexão", mistura: 0, agitacao: 0.05 },
+    aguardando: { texto: "esperando você chamar", mistura: 0, agitacao: 0.08 },
+    dnd: { texto: "não perturbe", mistura: 0, agitacao: 0.03 },
   };
   const ORDEM = ["galaxia", "globo", "cortex", "reator", "holograma", "mapa", "esfera", "aura", "cerebro"];
   // Visual de entrada (sem escolha salva ou id desconhecido). Se ele falhar, cai no "globo",
@@ -1481,8 +1483,8 @@
   // ------------------------------------------------------------------ sessao (dados reais)
   const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  const NOMES_ESTADO = { listening: "ouvindo", thinking: "pensando", speaking: "falando", idle: "espera", offline: "sem conexão" };
-  const ORDEM_ESTADOS = ["listening", "thinking", "speaking", "idle", "offline"];
+  const NOMES_ESTADO = { listening: "ouvindo", thinking: "pensando", speaking: "falando", idle: "espera", offline: "sem conexão", aguardando: "esperando você chamar", dnd: "não perturbe" };
+  const ORDEM_ESTADOS = ["listening", "thinking", "speaking", "idle", "offline", "aguardando", "dnd"];
 
   // Cor de cada estado nos graficos: no petroleo "ouvindo" e "pensando" usam a mesma
   // primaria nos indicadores, entao "pensando" usa o texto claro para se distinguir.
@@ -2104,8 +2106,8 @@
   // ---------------- permissoes (mesmo modelo do Python: tools/permissoes.py)
   // Tudo desligado por padrao; valor estranho vira desligado.
   const NIVEIS_ARQUIVOS = ["nenhum", "ler", "ler_gravar", "ler_gravar_excluir"];
-  const CHAVES_PERM = ["apps", "programacao", "internet", "email", "outros_drives"];
-  const PERM_DESLIGADO = { arquivos: "nenhum", apps: false, programacao: false, internet: false, email: false, outros_drives: false };
+  const CHAVES_PERM = ["apps", "programacao", "internet", "email", "outros_drives", "tela", "lembretes", "escuta"];
+  const PERM_DESLIGADO = { arquivos: "nenhum", apps: false, programacao: false, internet: false, email: false, outros_drives: false, tela: false, lembretes: false, escuta: false };
   function normalizarPermissoes(bruto) {
     const b = bruto && typeof bruto === "object" ? bruto : {};
     const p = { arquivos: NIVEIS_ARQUIVOS.includes(b.arquivos) ? b.arquivos : "nenhum" };
@@ -2123,10 +2125,13 @@
     ],
     chaves: [
       { id: "apps", rotulo: "Abrir e fechar programas", descricao: "Abre, fecha e lista os programas pelo nome." },
-      { id: "programacao", rotulo: "Programação por voz", descricao: "Comandos fixos do seu projeto: abrir no VS Code, baixar atualizações, gerar APK e EXE, publicar o APK (sempre com sua confirmação) e ditar texto." },
+      { id: "programacao", rotulo: "Programação por voz", descricao: "Comandos fixos do seu projeto: abrir no VS Code, baixar atualizações, gerar APK e EXE, publicar o APK (sempre com sua confirmação), ditar texto e o Jarvis se atualizar sozinho (fecha e reabre na versão nova, com seu sim)." },
       { id: "internet", rotulo: "Abrir sites e pesquisar", descricao: "Abre sites e faz pesquisas no navegador." },
       { id: "email", rotulo: "Preparar e-mails", descricao: "Deixa o e-mail pronto no seu programa de e-mail. Quem envia é você." },
       { id: "outros_drives", rotulo: "Outros discos", descricao: "Também mexe em outros discos, como D: ou pendrive. Desligado: só nas suas pastas." },
+      { id: "tela", rotulo: "Ver a tela", descricao: "Tira uma foto da tela só quando você pede e lê o que está escrito. Nunca em segundo plano." },
+      { id: "lembretes", rotulo: "Lembretes", descricao: "Guarda lembretes falados e avisa na hora marcada. Lembrete é só aviso: nunca executa ação sozinho." },
+      { id: "escuta", rotulo: "Escuta e não perturbe", descricao: "Ele só executa comando quando você chama pelo nome, e o modo não perturbe suspende os comandos até você mandar voltar." },
     ],
     sempre_bloqueado: [
       "Arquivos de chave e senha (.env e afins)", "Pasta do Windows", "Arquivos de Programas", "ProgramData",

@@ -233,6 +233,24 @@ class Settings:
     # Ajustaveis por JARVIS_PROJETO e JARVIS_JDK no .env; os scripts fixos recebem estes valores.
     dev_project_path: str = r"C:\Users\Admin\Documents\PainelChamada"
     dev_jdk_path: str = r"C:\Users\Admin\Android\jdk17"
+    # Pasta do codigo do proprio Jarvis (auto-atualizacao). Vazio = automatico
+    # (raiz do projeto rodando pelo codigo; Documentos\jarvis-rosielson instalado).
+    # Ajustavel por JARVIS_PASTA no .env.
+    dev_jarvis_path: str = ""
+    # Pagina da Muse que o comando "chamar a Muse" abre (o login e do Rosielson).
+    dev_claude_url: str = "https://muse.ai"
+    # Pasta de entrada dos videos para o comando "editar video" (JARVIS_VIDEOS).
+    dev_videos_path: str = r"C:\Users\Admin\Documents\Videos-DSL\entrada"
+    # Editor de video local: caminho do ffmpeg (vazio = procura no PATH e tenta
+    # instalar com winget), modelo do Whisper local e limiar de silencio.
+    dev_ffmpeg_path: str = ""
+    dev_whisper_model: str = "small"
+    dev_silence_db: float = -35.0
+    dev_silence_margin_s: float = 0.15
+    # Palavra de ativacao: com o filtro ligado, comando so executa quando ele chama
+    # pelo nome (ou dentro da janela de conversa). Ajustavel na janela/.env.
+    wake_word: str = "jarvis"
+    wake_filter: bool = True
     project_root: Path = field(default_factory=raiz_projeto)
     log_file: Path = field(default_factory=_log_padrao)
     # De onde veio a GEMINI_API_KEY: "ambiente", "projeto", "usuario" ou "" (sem chave).
@@ -312,6 +330,29 @@ class Settings:
             in ("1", "true", "sim", "on"),
             dev_project_path=fontes.valor("JARVIS_PROJETO", cls.dev_project_path),
             dev_jdk_path=fontes.valor("JARVIS_JDK", cls.dev_jdk_path),
+            dev_jarvis_path=fontes.valor("JARVIS_PASTA", cls.dev_jarvis_path),
+            dev_claude_url=fontes.valor("JARVIS_CLAUDE_URL", cls.dev_claude_url),
+            dev_videos_path=fontes.valor("JARVIS_VIDEOS", cls.dev_videos_path),
+            dev_ffmpeg_path=fontes.valor("JARVIS_FFMPEG", cls.dev_ffmpeg_path),
+            dev_whisper_model=fontes.valor("JARVIS_WHISPER_MODELO", cls.dev_whisper_model),
+            dev_silence_db=fontes.decimal("JARVIS_SILENCIO_DB", cls.dev_silence_db, -60.0, -10.0),
+            dev_silence_margin_s=fontes.decimal(
+                "JARVIS_SILENCIO_MARGEM", cls.dev_silence_margin_s, 0.0, 1.0
+            ),
+            wake_word=(
+                fontes.valor("JARVIS_PALAVRA_ATIVACAO")
+                or (
+                    prefs.get(preferencias.CHAVE_PALAVRA_ATIVACAO)
+                    if isinstance(prefs.get(preferencias.CHAVE_PALAVRA_ATIVACAO), str)
+                    and prefs.get(preferencias.CHAVE_PALAVRA_ATIVACAO).strip()
+                    else cls.wake_word
+                )
+            ),
+            wake_filter=(
+                fontes.valor("JARVIS_FILTRO_ATIVACAO").lower() in _YES
+                if fontes.valor("JARVIS_FILTRO_ATIVACAO")
+                else prefs.get(preferencias.CHAVE_FILTRO_ATIVACAO) is not False
+            ),
             api_key_source=origem,
         )
 

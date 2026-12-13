@@ -19,17 +19,23 @@
   `python -m pip install -e .`, abre o `jarvis` e segue o "Primeiro teste"
   do `CLAUDE.md` (seção 5). Resultado do teste registrado aqui.
 
-### 2. Comando "chamar a Muse" (abrir o site da Muse e ditar)
-- **O que falta:** implementar o comando de voz que abre o site da Muse no
-  PC e permite ditar a mensagem para ela (a Muse lê resumos em voz alta via
-  Jarvis; código não é lido).
-- **Por que está pendente:** foi combinado em conversa, mas ainda não foi
-  construído. Hoje o Jarvis dita no VS Code; falar com a Muse pelo site
-  ainda é manual.
-- **Como concluir:** novo comando fixo seguindo o padrão da seção 6 do
-  `CLAUDE.md` (script/ferramenta fixa, permissão, frase na persona, teste),
-  sem terminal livre e sem o Jarvis ver a senha do login (o login é feito
-  pelo Rosielson na janela do site).
+### 2. Testar no PC: auto-atualização, "chamar a Muse", "aprende isso", editor de vídeo local e TOP 5
+- **O que falta:** o teste real no Windows do Rosielson dos fluxos novos —
+  "se atualiza" (GitHub e pasta local, fechar/reabrir), "chama a Muse"
+  (abrir o site, focar e enviar a mensagem ditada), comando inexistente →
+  "aprende isso" → pedido enviado à Muse, "edita esse vídeo" (editor local:
+  pausas, legenda, prévia) → resultado aberto, "lê o que tá na tela", ditado em
+  janela de conversa, "o que mudou"/"roda os testes", um lembrete e o
+  "não perturbe".
+- **Por que está pendente:** tudo foi implementado e coberto por testes
+  automatizados, mas voz, foco do navegador, digitação no chat e o
+  fechar/reabrir só testam de verdade no PC dele.
+- **Como concluir:** ele baixa as atualizações (`git pull`), roda o Jarvis e
+  testa um fluxo por vez, na ordem: conversa → "chama a Muse" → pedir um
+  comando que não existe e confirmar o "aprende isso" → "se atualiza" →
+  "edita esse vídeo" com um vídeo curto → "lê o que tá na tela" → ditado no
+  Instagram → "roda os testes" → lembrete de 1 minuto → "não perturbe" e
+  "volta a ouvir". Resultado registrado aqui.
 
 ### 3. Arquivo de workflow de testes fora do repositório
 - **O que falta:** `.github/workflows/testes.yml` (automação de testes do
@@ -46,4 +52,37 @@ _Nada em andamento no momento._
 
 ## Concluídas
 
-_Nada registrado ainda. Itens concluídos entram aqui com a data._
+### Comando "se atualiza" (auto-atualização) — 2026-12-13
+Implementado: `dev_self_update` + `atualizar-jarvis.ps1`/`reiniciar-jarvis.ps1`.
+Cobre novidade do GitHub e mudança local na pasta, testa antes, gera a versão
+nova quando instalado, só reinicia com o sim por voz e anuncia os comandos
+aprendidos ao reabrir. Pendente só o teste no PC (item 2 de "A fazer").
+
+### Comando "chamar a Muse" — 2026-12-13
+Implementado: `dev_call_claude` abre a página da Muse, foca o navegador e
+digita/envia a mensagem ditada. O login continua sendo do Rosielson, uma vez
+na janela do site. Pendente só o teste no PC (item 2 de "A fazer").
+
+### Fluxo "aprende isso" (comando novo) — 2026-12-13
+Implementado: comando inexistente é dito com clareza (sem inventar ação),
+oferece comandos parecidos, registra em `pedidos-nao-atendidos.txt` e, com a
+confirmação, salva a especificação em `pedidos-de-comando/` e manda o pedido
+à Muse pelo chat. Quem implementa é a Muse/Claude Code pelo GitHub; o
+Jarvis recebe pelo "se atualiza". Pendente só o teste no PC (item 2).
+
+### Editor de vídeo local + "manda pra Muse melhorar" — 2026-12-13
+Implementado: edição básica no PC com ffmpeg/Whisper (`dev_edit_video`,
+`dev_video_remove_pauses`, `dev_video_cut`, `dev_video_join`,
+`dev_video_subtitles`, `dev_video_improve_audio`, `dev_video_preview`) e o
+caminho pesado opcional pela Muse (`dev_video_send_claude`/`dev_video_status`).
+Limites documentados: legenda em CPU leva minutos; primeira vez baixa o modelo;
+áudio local inferior ao estúdio. Pendente só o teste no PC (item 2).
+
+### TOP 5 da revisão de ideias — 2026-12-13
+Implementado: visão de tela "lê o que tá na tela" (`read_screen`, só sob pedido,
+janela sensível pede clique), ditado em qualquer janela (`dev_type_here`/
+`dev_dictate_here`, conversa pede confirmação, nunca envia), "o que mudou no
+projeto?"/"roda os testes"/"lê o erro" (`dev_project_changes`/`dev_run_tests`/
+`dev_read_last_error`), lembretes por voz (`set_reminder` e afins) e palavra de
+ativação com modo não perturbe (`set_do_not_disturb`/`set_wake_word`, indicador
+visual na janela). Pendente só o teste no PC (item 2).

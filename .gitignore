@@ -49,3 +49,7 @@ logs/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Auto-atualizacao do Jarvis (estado local, nao versionar)
+.jarvis-estado.json
+reiniciar-jarvis.log

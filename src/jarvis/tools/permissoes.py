@@ -32,6 +32,9 @@ CHAVE_PROGRAMACAO = "programacao"
 CHAVE_INTERNET = "internet"
 CHAVE_EMAIL = "email"
 CHAVE_OUTROS_DRIVES = "outros_drives"
+CHAVE_TELA = "tela"
+CHAVE_LEMBRETES = "lembretes"
+CHAVE_ESCUTA = "escuta"
 
 # Niveis de Arquivos, do menor para o maior (cada um inclui os anteriores).
 NIVEIS_ARQUIVOS: tuple[str, ...] = ("nenhum", "ler", "ler_gravar", "ler_gravar_excluir")
@@ -41,6 +44,9 @@ CHAVES_BOOL: tuple[str, ...] = (
     CHAVE_INTERNET,
     CHAVE_EMAIL,
     CHAVE_OUTROS_DRIVES,
+    CHAVE_TELA,
+    CHAVE_LEMBRETES,
+    CHAVE_ESCUTA,
 )
 CHAVES: tuple[str, ...] = (CHAVE_ARQUIVOS, *CHAVES_BOOL)
 
@@ -52,6 +58,9 @@ PADRAO: Mapping[str, Any] = types.MappingProxyType(
         CHAVE_INTERNET: False,
         CHAVE_EMAIL: False,
         CHAVE_OUTROS_DRIVES: False,
+        CHAVE_TELA: False,
+        CHAVE_LEMBRETES: False,
+        CHAVE_ESCUTA: False,
     }
 )
 
@@ -77,6 +86,30 @@ EXIGENCIAS: Mapping[str, tuple[str, Any] | None] = types.MappingProxyType(
         "dev_start_dictation": (CHAVE_PROGRAMACAO, True),
         "dev_stop_dictation": (CHAVE_PROGRAMACAO, True),
         "dev_type_text": (CHAVE_PROGRAMACAO, True),
+        "dev_self_update": (CHAVE_PROGRAMACAO, True),
+        "save_command_request": (CHAVE_PROGRAMACAO, True),
+        "dev_call_claude": (CHAVE_PROGRAMACAO, True),
+        "dev_edit_video": (CHAVE_PROGRAMACAO, True),
+        "dev_video_status": (CHAVE_PROGRAMACAO, True),
+        "dev_video_send_claude": (CHAVE_PROGRAMACAO, True),
+        "dev_video_remove_pauses": (CHAVE_PROGRAMACAO, True),
+        "dev_video_cut": (CHAVE_PROGRAMACAO, True),
+        "dev_video_join": (CHAVE_PROGRAMACAO, True),
+        "dev_video_subtitles": (CHAVE_PROGRAMACAO, True),
+        "dev_video_improve_audio": (CHAVE_PROGRAMACAO, True),
+        "dev_video_preview": (CHAVE_PROGRAMACAO, True),
+        "dev_type_here": (CHAVE_PROGRAMACAO, True),
+        "dev_dictate_here": (CHAVE_PROGRAMACAO, True),
+        "dev_project_changes": (CHAVE_PROGRAMACAO, True),
+        "dev_run_tests": (CHAVE_PROGRAMACAO, True),
+        "dev_read_last_error": (CHAVE_PROGRAMACAO, True),
+        "read_screen": (CHAVE_TELA, True),
+        "set_reminder": (CHAVE_LEMBRETES, True),
+        "list_reminders": (CHAVE_LEMBRETES, True),
+        "cancel_reminder": (CHAVE_LEMBRETES, True),
+        "set_do_not_disturb": (CHAVE_ESCUTA, True),
+        "set_wake_word": (CHAVE_ESCUTA, True),
+        "log_unknown_request": (CHAVE_PROGRAMACAO, True),
         # internet
         "open_website": (CHAVE_INTERNET, True),
         "web_search": (CHAVE_INTERNET, True),
@@ -112,6 +145,30 @@ NOMES_AMIGAVEIS: Mapping[str, str] = types.MappingProxyType(
         "dev_start_dictation": "ligar o ditado por voz",
         "dev_stop_dictation": "desligar o ditado por voz",
         "dev_type_text": "digitar o texto ditado",
+        "dev_self_update": "o Jarvis se atualizar sozinho",
+        "save_command_request": "salvar pedidos de comando novo",
+        "dev_call_claude": "chamar a Muse e mandar mensagem pra ela",
+        "dev_edit_video": "mandar vídeo pra Muse editar",
+        "dev_video_status": "conferir se o vídeo editado ficou pronto",
+        "dev_video_send_claude": "mandar vídeo pra Muse melhorar",
+        "dev_video_remove_pauses": "tirar as pausas do vídeo",
+        "dev_video_cut": "cortar o vídeo",
+        "dev_video_join": "juntar os vídeos",
+        "dev_video_subtitles": "colocar legenda no vídeo",
+        "dev_video_improve_audio": "melhorar o áudio do vídeo",
+        "dev_video_preview": "gerar a prévia do vídeo",
+        "dev_type_here": "escrever na janela aberta",
+        "dev_dictate_here": "ditar na janela aberta",
+        "dev_project_changes": "ver o que mudou no projeto",
+        "dev_run_tests": "rodar os testes do projeto",
+        "dev_read_last_error": "ler o último erro",
+        "read_screen": "ler a tela",
+        "set_reminder": "criar lembrete",
+        "list_reminders": "listar os lembretes",
+        "cancel_reminder": "cancelar lembrete",
+        "set_do_not_disturb": "ligar ou desligar o não perturbe",
+        "set_wake_word": "trocar a palavra de ativação",
+        "log_unknown_request": "anotar pedidos não atendidos",
         "open_website": "abrir sites",
         "web_search": "pesquisar na internet",
         "draft_email": "preparar e-mails",
@@ -160,7 +217,8 @@ DESCRICOES_CHAVES: Mapping[str, tuple[str, str]] = types.MappingProxyType(
         CHAVE_PROGRAMACAO: (
             "Programação por voz",
             "Comandos fixos do seu projeto: abrir no VS Code, baixar atualizações, gerar "
-            "APK e EXE, publicar o APK (sempre com sua confirmação) e ditar texto.",
+            "APK e EXE, publicar o APK (sempre com sua confirmação), ditar texto e o "
+            "Jarvis se atualizar sozinho (fecha e reabre na versão nova, com seu sim).",
         ),
         CHAVE_INTERNET: ("Abrir sites e pesquisar", "Abre sites e faz pesquisas no navegador."),
         CHAVE_EMAIL: (
@@ -170,6 +228,21 @@ DESCRICOES_CHAVES: Mapping[str, tuple[str, str]] = types.MappingProxyType(
         CHAVE_OUTROS_DRIVES: (
             "Outros discos",
             "Também mexe em outros discos, como D: ou pendrive. Desligado: só nas suas pastas.",
+        ),
+        CHAVE_TELA: (
+            "Ver a tela",
+            "Tira uma foto da tela só quando você pede e lê o que está escrito. "
+            "Nunca em segundo plano.",
+        ),
+        CHAVE_LEMBRETES: (
+            "Lembretes",
+            "Guarda lembretes falados e avisa na hora marcada. Lembrete é só aviso: "
+            "nunca executa ação sozinho.",
+        ),
+        CHAVE_ESCUTA: (
+            "Escuta e não perturbe",
+            "Ele só executa comando quando você chama pelo nome, e o modo não "
+            "perturbe suspende os comandos até você mandar voltar.",
         ),
     }
 )

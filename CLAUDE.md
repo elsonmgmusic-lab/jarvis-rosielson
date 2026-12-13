@@ -136,16 +136,84 @@ em `persona.py`; a implementação, em `tools/dev_tools.py`; os scripts, em
 | "Começa a ditar" | `dev_start_dictation` | — (Windows) | Foca o VS Code e liga a digitação por voz do Windows (Win+H). |
 | "Para de ditar" | `dev_stop_dictation` | — (Windows) | Desliga o ditado (Win+H de novo). |
 | "Escreve aí: ..." | `dev_type_text` | — (Windows) | Digita no VS Code o texto exatamente como foi ditado (teclas Unicode via SendInput; limite de 4000 caracteres por vez). |
+| "Se atualiza" | `dev_self_update` | `atualizar-jarvis.ps1` + `reiniciar-jarvis.ps1` | Auto-atualização pelos **dois caminhos**: novidade no GitHub (`git pull` na pasta do Jarvis) e/ou arquivos locais alterados desde a última atualização (hash em `.jarvis-estado.json`). Testa o código novo, gera a versão nova quando instalado e, **só com o sim por voz**, fecha e reabre atualizado (reiniciador desacoplado espera o processo fechar; com instalador, instala em silêncio e abre). Sem novidade: "já estou atualizado". Qualquer falha mantém a versão atual. Ao reabrir, anuncia os comandos aprendidos (comparação com `comandos-antes.json` na pasta de dados). |
+| "Chama a Muse" / "manda pra Muse que ..." | `dev_call_claude` | — (Windows) | Abre a página da Muse (`JARVIS_CLAUDE_URL`, padrão `https://muse.ai`) no navegador, foca a janela e, havendo mensagem, digita e envia (Enter). O login é do Rosielson, feito uma vez na janela do site; o Jarvis nunca vê a senha. |
+| (pedido que ele não sabe) | `log_unknown_request` | — | Registra o pedido em `pedidos-nao-atendidos.txt` (pasta de dados). Sempre liberada (é só um registro local). |
+| "Aprende isso" (confirmando comando novo) | `save_command_request` | — | Salva a especificação (frase, o que deve acontecer, confirmações) em `pedidos-de-comando/` na pasta de dados, no formato que Muse/Claude Code leem para implementar. O Jarvis **não** escreve nem executa código novo. |
+| "Edita esse vídeo" | `dev_edit_video` | ffmpeg + Whisper local | Edição básica local completa: tira pausas, melhora o áudio e coloca legenda (conforme as instruções) |
+| "Tira as pausas" | `dev_video_remove_pauses` | ffmpeg `silencedetect` | Tira silêncios com margem de segurança nas bordas (não corta fala) |
+| "Corta de X a Y segundos" | `dev_video_cut` | ffmpeg | Corta entre os tempos falados (`parse_tempo`) |
+| "Junta os vídeos" | `dev_video_join` | ffmpeg concat | Junta os vídeos da pasta de entrada na ordem dos nomes |
+| "Coloca legenda" | `dev_video_subtitles` | faster-whisper (CPU) + ffmpeg | Legenda automática queimada, branca com palavra amarela acompanhando (karaokê ASS) |
+| "Melhora o áudio" | `dev_video_improve_audio` | ffmpeg | Reduz ruído leve e normaliza o volume (loudnorm) |
+| "Gera a prévia" | `dev_video_preview` | ffmpeg | Prévia leve 720p para WhatsApp |
+| "Manda pra Muse melhorar" | `dev_video_send_claude` | — (ponte: `dev_call_claude`) | Caminho pesado opcional: manda o vídeo para a Muse (voz de estúdio e imagem com IA, Kaggle) |
+| "E o vídeo?" / "ficou pronto?" | `dev_video_status` | — (Windows) | Confere se o vídeo melhorado pela Muse já voltou, abre o resultado e lê o resumo |
+| "Lê o que tá na tela" | `read_screen` | BitBlt + visão do Google | Foto da tela só sob pedido explícito; janela sensível pede clique; imagem não é salva |
+| "Escreve aí" (qualquer janela) | `dev_type_here` / `dev_dictate_here` | SendInput / Win+H | Digita na janela em foco; janela de conversa pede confirmação por voz; nunca aperta enviar |
+| "O que mudou no projeto?" | `dev_project_changes` | `status-projeto.ps1` | Arquivos alterados, commits novos no GitHub e última mudança (só leitura) |
+| "Roda os testes" / "Lê o erro" | `dev_run_tests` / `dev_read_last_error` | `rodar-testes.ps1` | Roda a suíte do projeto (pytest/npm) e fala o resumo; guarda a saída para ler o erro |
+| "Me lembra amanhã às 9..." | `set_reminder` / `list_reminders` / `cancel_reminder` | `lembretes.json` local | Lembrete falado na hora marcada; é só aviso, nunca executa ação |
+| "Não perturbe" / "Volta a ouvir" | `set_do_not_disturb` | portão de ativação | Suspende os comandos até ele chamar pelo nome e pedir para voltar |
+| "Troca a palavra de ativação" | `set_wake_word` | portão de ativação | Troca o nome que ele chama para o Jarvis executar comandos (padrão: Jarvis) |
 
 Detalhes que importam:
 
 - Os scripts falam com o Jarvis por linhas `JARVIS_RESULT:` / `JARVIS_DETALHE:`
   na saída; `dev_tools.py` transforma isso na frase falada.
 - Tempos máximos: abrir projeto 60 s; baixar atualizações 300 s; gerar/publicar
-  APK e gerar EXE 1800 s (30 min) cada.
+  APK, gerar EXE e se atualizar 1800 s (30 min) cada.
+- **Comando que não existe:** a persona manda o Jarvis dizer claramente que o
+  comando ainda não existe (ou que não entendeu), sem inventar ação, oferecer
+  comandos parecidos, registrar com `log_unknown_request` e perguntar se o
+  Rosielson quer o comando criado. Confirmando ("aprende isso"), ele fala "Deixa
+  comigo, vou aprender isso", salva a especificação com `save_command_request` e
+  manda o pedido à Muse com `dev_call_claude` (caminho principal; VS Code/Claude
+  Code é o alternativo). A autoria real fica registrada nos commits e neste mapa;
+  se perguntarem quem cria, a resposta é a verdade: Muse/Claude Code cria e testa
+  pelo GitHub, e o Jarvis recebe pelo "se atualiza".
+- A pasta do código do Jarvis (auto-atualização) vem de `JARVIS_PASTA`; vazia =
+  automática (raiz do projeto rodando pelo código; `Documentos\jarvis-rosielson`
+  quando instalado). A primeira instalação continua manual.
 - Os scripts também rodam na mão, ex.: `powershell -File scripts-rosielson\gerar-apk.ps1`.
 - `baixar-binarios.ps1` **não** é comando de voz: roda uma vez na instalação
   para baixar ícone e amostras de voz do projeto original.
+- **Editor de vídeo local (básico, sem Muse/Kaggle):** roda no PC com ffmpeg
+  (detectado: `JARVIS_FFMPEG`, PATH, pasta do pacote ou instalação fixa via winget
+  `Gyan.FFmpeg`). Tira pausas com `silencedetect` (limiar `JARVIS_SILENCIO_DB`, padrão
+  -35 dB; margem `JARVIS_SILENCIO_MARGEM`, padrão 0,15 s nas bordas para não cortar
+  fala), corta por tempos falados, junta vídeos, melhora o áudio (highpass + afftdn +
+  loudnorm) e gera prévia 720p. Legenda automática com faster-whisper em CPU (modelo
+  `JARVIS_WHISPER_MODELO`, padrão `small`, baixado na primeira vez junto com o pacote;
+  legenda ASS branca com palavra amarela em karaokê, queimada). Saída sempre na pasta
+  `prontos` (irmã da entrada), sem sobrescrever o original; o resultado abre no player.
+  Limites honestos: legenda em CPU leva minutos em vídeo longo; áudio local é inferior
+  ao estúdio do Kaggle. O caminho pesado continua existindo: `dev_video_send_claude`
+  ("manda pra Muse melhorar") manda o vídeo para a Muse (anexar é um clique dele;
+  vídeo acima de ~100 MB pode precisar do app da Muse) e `dev_video_status` acompanha.
+- **Visão de tela (`read_screen`, permissão "Ver a tela"):** captura BitBlt em memória
+  (PNG montado sem dependência nova), leitura pelo modelo de visão do Google com a
+  chave dele (mesmo destino da voz). Só sob pedido explícito, com aviso falado na
+  persona; janela sensível conhecida (senha/banco) pede confirmação com clique antes;
+  a imagem não é salva em disco. Nunca em segundo plano.
+- **Ditado em qualquer janela:** `dev_type_here` digita na janela em foco; janela de
+  conversa (WhatsApp/Instagram/Direct/e-mail) anuncia a janela e pede "posso digitar?"
+  por voz antes; nunca aperta Enter/enviar. `dev_dictate_here` abre o Win+H na janela
+  atual.
+- **Projeto por voz:** `dev_project_changes` (status só leitura) e `dev_run_tests`
+  (detecta pytest ou npm test; guarda a saída em `ultimo-teste.txt` para
+  `dev_read_last_error`). Scripts fixos `status-projeto.ps1`/`rodar-testes.ps1`.
+- **Lembretes:** `lembretes.json` na pasta de dados; `parse_quando` entende "em 20
+  minutos", "amanhã às 9", "hoje às 18:30", "segunda às 9". A sessão de voz confere a
+  cada 20 s e avisa falado na hora. Lembrete é só aviso.
+- **Palavra de ativação e não perturbe** (`assistants/ativacao.py`, permissão "Escuta
+  e não perturbe"): com o filtro ligado (padrão), comando só executa se a fala chamou
+  o Jarvis pelo nome (padrão "Jarvis", `JARVIS_PALAVRA_ATIVACAO`/preferências) ou
+  dentro da janela de conversa de 45 s; o portão barra a ferramenta antes das
+  permissões. Não perturbe suspende tudo exceto desligar o próprio modo e a hora. A
+  janela mostra o estado ("esperando você chamar"/"não perturbe"). Limite honesto: é
+  filtro de comando na transcrição — a sessão de voz continua aberta com o Google
+  enquanto o Jarvis roda.
 
 ## 4. Regras de segurança (nunca quebre)
 
@@ -259,8 +327,9 @@ Resumo — a lista viva fica no `PENDENCIAS.md`:
 
 - **Testar voz e ditado Win+H no Windows do Rosielson** (ainda não testado no
   PC dele; na nuvem só a lógica e os testes automatizados rodaram).
-- **Comando "chamar a Muse"** (abrir o site da Muse e ditar para ela)
-  ainda **não implementado** — combinado em conversa, falta construir.
+- **Auto-atualização, "chamar a Muse" e fluxo "aprende isso" implementados**,
+  pendentes só do teste real no Windows do Rosielson (voz, foco do navegador,
+  digitação no chat da Muse e o fechar/reabrir da atualização).
 - **`.github/workflows/testes.yml` fora do repositório**: a integração do
   GitHub não envia arquivos de workflow. Se um dia quiser CI, o arquivo entra
   pela interface do GitHub. Não é necessário para usar o Jarvis.

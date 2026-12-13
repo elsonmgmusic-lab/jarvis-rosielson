@@ -146,6 +146,25 @@ def _processo_do_app_moderno(user32: Any, hwnd: int, pid_moldura: int, names: di
     return achado[0] if achado else APP_MODERNO
 
 
+def janela_em_foco() -> Window | None:
+    """A janela em foco agora (processo, titulo, hwnd) ou None fora do Windows."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return None
+    tamanho = user32.GetWindowTextLengthW(hwnd)
+    buffer = ctypes.create_unicode_buffer(tamanho + 1)
+    user32.GetWindowTextW(hwnd, buffer, tamanho + 1)
+    pid = ctypes.c_ulong(0)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    processo = _process_names_by_pid().get(int(pid.value), "")
+    return Window(process=processo, title=buffer.value, hwnd=int(hwnd))
+
+
 def close_window(hwnd: int) -> None:
     """Pede para a janela fechar (equivale a clicar no X; o app pode perguntar se quer salvar).
 
@@ -363,6 +382,14 @@ def press_win_h() -> None:
         ]
     )
     logger.info("Win+H enviado")
+
+
+def press_enter() -> None:
+    """Aperta Enter (envia a mensagem no chat em foco)."""
+    if not IS_WINDOWS:
+        raise NotImplementedError("press_enter so funciona no Windows")
+    _enviar_teclas([(_VK_RETURN, 0, 0), (_VK_RETURN, 0, _KEYEVENTF_KEYUP)])
+    logger.info("Enter enviado")
 
 
 def type_text(texto: str) -> None:

@@ -27,6 +27,9 @@ DESLIGADO = {
     "internet": False,
     "email": False,
     "outros_drives": False,
+    "tela": False,
+    "lembretes": False,
+    "escuta": False,
 }
 TUDO = {
     "arquivos": "ler_gravar_excluir",
@@ -35,6 +38,9 @@ TUDO = {
     "internet": True,
     "email": True,
     "outros_drives": True,
+    "tela": True,
+    "lembretes": True,
+    "escuta": True,
 }
 
 # Contrato da rodada 0.9: ferramenta -> o que precisa estar ligado.
@@ -51,6 +57,30 @@ CONTRATO: dict[str, tuple[str, Any] | None] = {
     "dev_start_dictation": ("programacao", True),
     "dev_stop_dictation": ("programacao", True),
     "dev_type_text": ("programacao", True),
+    "dev_self_update": ("programacao", True),
+    "log_unknown_request": ("programacao", True),
+    "save_command_request": ("programacao", True),
+    "dev_call_claude": ("programacao", True),
+    "dev_edit_video": ("programacao", True),
+    "dev_video_status": ("programacao", True),
+    "dev_video_send_claude": ("programacao", True),
+    "dev_video_remove_pauses": ("programacao", True),
+    "dev_video_cut": ("programacao", True),
+    "dev_video_join": ("programacao", True),
+    "dev_video_subtitles": ("programacao", True),
+    "dev_video_improve_audio": ("programacao", True),
+    "dev_video_preview": ("programacao", True),
+    "dev_type_here": ("programacao", True),
+    "dev_dictate_here": ("programacao", True),
+    "dev_project_changes": ("programacao", True),
+    "dev_run_tests": ("programacao", True),
+    "dev_read_last_error": ("programacao", True),
+    "read_screen": ("tela", True),
+    "set_reminder": ("lembretes", True),
+    "list_reminders": ("lembretes", True),
+    "cancel_reminder": ("lembretes", True),
+    "set_do_not_disturb": ("escuta", True),
+    "set_wake_word": ("escuta", True),
     "open_website": ("internet", True),
     "web_search": ("internet", True),
     "draft_email": ("email", True),
@@ -559,6 +589,9 @@ def test_permissoes_estado(prefs: Path) -> None:
         "internet",
         "email",
         "outros_drives",
+        "tela",
+        "lembretes",
+        "escuta",
     ]
     assert estado["sempre_bloqueado"] == list(permissoes.SEMPRE_BLOQUEADO)
     excluir = estado["niveis"][-1]["descricao"]

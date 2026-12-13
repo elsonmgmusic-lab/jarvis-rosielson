@@ -313,6 +313,27 @@ class LiveAssistant:
                     "Fale! Ctrl+C para sair."
                 )
                 logger.info("sessao iniciada, voz: %s", self.voice_label)
+                aprendidos = self._comandos_aprendidos()
+                if aprendidos:  # voltou de uma auto-atualizacao com comando novo
+                    lista = ", ".join(aprendidos)
+                    await session.send_client_content(
+                        turns=types.Content(
+                            role="user",
+                            parts=[
+                                types.Part(
+                                    text=(
+                                        "[aviso interno] Voce acabou de se atualizar e "
+                                        f"aprendeu comandos novos: {lista}. Anuncie isso ao "
+                                        "Rosielson em uma frase curta e animada, dizendo que "
+                                        "ja pode usar."
+                                    )
+                                )
+                            ],
+                        ),
+                        turn_complete=True,
+                    )
+                    self._arm_reply_deadline()
+                    logger.info("comandos aprendidos anunciados: %s", lista)
             self._marcar_conectado()
             self._notify_optional("on_state", "listening")
             try:
@@ -321,18 +342,68 @@ class LiveAssistant:
                 for task in list(self._tool_tasks):  # acoes da sessao que caiu
                     task.cancel()
 
+    @staticmethod
+    def _comandos_aprendidos() -> list[str]:
+        """Comandos novos da ultima auto-atualizacao (vazio se nao houve)."""
+        try:
+            from jarvis.tools.dev_tools import comandos_aprendidos
+
+            return comandos_aprendidos()
+        except Exception:  # anuncio nunca pode derrubar a sessao
+            logger.exception("nao consegui ler os comandos aprendidos")
+            return []
+
     def _marcar_conectado(self) -> None:
         """Conectou. O contador de quedas so zera quando a sessao se firma (veja a queda)."""
         self._conectou_em = self._clock()
 
     async def _run_tasks(self, session: Any) -> None:
         """Roda ouvir, receber, falar e a voz em paralelo ate a sessao cair."""
+        portao = getattr(self.registry, "portao", None)
+        if portao is not None:
+            portao.ligar_filtro()
+            self._notify_optional("on_state", portao.estado_visual())
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(self._listen(session))
             tasks.create_task(self._receive(session))
             tasks.create_task(self._speak())
             tasks.create_task(self.voice.run())
             tasks.create_task(self._watch_reply())
+            tasks.create_task(self._lembretes(session))
+
+    async def _lembretes(self, session: Any) -> None:
+        """Avisa os lembretes na hora marcada (so aviso falado, nunca acao)."""
+        from jarvis.tools.rotina_tools import lembretes_vencidos
+
+        while True:
+            await asyncio.sleep(20)
+            try:
+                vencidos = lembretes_vencidos()
+            except Exception:  # noqa: BLE001 - lembrete nunca derruba a sessao
+                logger.exception("falha ao conferir lembretes")
+                continue
+            for item in vencidos:
+                texto = str(item.get("texto", "")).strip()
+                if not texto:
+                    continue
+                logger.info("lembrete vencido: %s", texto)
+                await session.send_client_content(
+                    turns=[
+                        types.Content(
+                            role="user",
+                            parts=[
+                                types.Part(
+                                    text=(
+                                        f"[aviso interno] Lembrete do {self.settings.user_name}: "
+                                        f"{texto}. Avise ele agora, em uma frase curta."
+                                    )
+                                )
+                            ],
+                        )
+                    ],
+                    turn_complete=True,
+                )
+                self._arm_reply_deadline()
 
     # ------------------------------------------------------- tempo limite de resposta
     def _arm_reply_deadline(self) -> None:
@@ -413,6 +484,10 @@ class LiveAssistant:
                 content = message.server_content
                 if content and content.input_transcription and content.input_transcription.text:
                     user_text += content.input_transcription.text
+                    portao = getattr(self.registry, "portao", None)
+                    if portao is not None:
+                        portao.ouvir(content.input_transcription.text)
+                        self._notify_optional("on_state", portao.estado_visual())
                     self._heard_at, self._answer_logged = time.monotonic(), False
                     if content.input_transcription.text.strip() and not self._turn_answered:
                         self._arm_reply_deadline()  # o senhor falou: conta o tempo de resposta

@@ -53,6 +53,8 @@ CHAVE_ELEVENLABS_VOZ_NOME = "elevenlabs_voz_nome"
 CHAVE_FONTE_VOZ = "fonte_voz"
 FONTES_VOZ: tuple[str, ...] = ("google", "elevenlabs")
 CHAVE_PERMISSOES = "permissoes"
+CHAVE_PALAVRA_ATIVACAO = "palavra_ativacao"
+CHAVE_FILTRO_ATIVACAO = "filtro_ativacao"
 NOME_MAX = 40
 
 

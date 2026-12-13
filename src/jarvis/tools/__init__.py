@@ -72,15 +72,23 @@ def _ler_permissoes(fonte: Callable[[], Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def _com_permissao(
-    nome: str, func: Callable[..., str], fonte: Callable[[], Mapping[str, Any]]
+    nome: str,
+    func: Callable[..., str],
+    fonte: Callable[[], Mapping[str, Any]],
+    portao: Any | None = None,
 ) -> Callable[..., str]:
     """Embrulha a ferramenta: bloqueada devolve a frase do contrato SEM executar.
 
     Mantem nome, docstring e assinatura (a SDK do Gemini monta o schema com eles).
+    O portao de ativacao (palavra de ativacao / nao perturbe) barra antes das
+    permissoes: sem ser chamado pelo nome, nenhum comando executa.
     """
 
     @functools.wraps(func)
     def checar(*args: Any, **kwargs: Any) -> str:
+        if portao is not None and not portao.pode_executar(nome):
+            logger.info("ferramenta barrada pelo portao de ativacao: %s", nome)
+            return portao.mensagem_bloqueio(nome)
         if not permissoes.permitido(nome, _ler_permissoes(fonte)):
             logger.info("ferramenta bloqueada pelas permissoes: %s", nome)
             return permissoes.mensagem_bloqueio(nome)
@@ -118,6 +126,13 @@ class ToolRegistry:
             extra_protected=[_pasta_usuario()],
             outros_drives=self._outros_drives,
         )
+        from jarvis.assistants.ativacao import PortaoAtivacao
+        from jarvis.tools.rotina_tools import RotinaTools
+        from jarvis.tools.screen_tools import ScreenTools
+
+        self.portao = PortaoAtivacao(
+            palavra=settings.wake_word, filtro_ligado=settings.wake_filter
+        )
         self._apps = AppTools()
         files = FileTools(
             self._guard, confirm=confirm, confirm_timeout_s=confirm_timeout_for(settings)
@@ -129,6 +144,8 @@ class ToolRegistry:
             files,
             OfficeTools(self._guard),
             DevTools(settings, confirm=confirm),
+            ScreenTools(settings, confirm=confirm),
+            RotinaTools(settings, self.portao),
         )
 
         self._tools: dict[str, Callable[..., str]] = {}
@@ -137,7 +154,10 @@ class ToolRegistry:
                 if name in self._tools:
                     raise ValueError(f"ferramenta duplicada: {name}")
                 self._tools[name] = _com_permissao(
-                    name, safe_tool(getattr(provider, name)), self._permissoes_atuais
+                    name,
+                    safe_tool(getattr(provider, name)),
+                    self._permissoes_atuais,
+                    portao=self.portao,
                 )
         logger.info("ferramentas registradas: %s", ", ".join(self._tools))
 

@@ -28,20 +28,95 @@ esta versão mantém o crédito e a licença, e adiciona os comandos de programa
 | "Começa a ditar" | Liga a digitação por voz do Windows (Win+H) com o VS Code em foco |
 | "Para de ditar" | Desliga o ditado |
 | "Escreve aí: ..." | Ele digita no VS Code o texto exatamente como você ditou |
+| "Se atualiza" | Ele se atualiza sozinho (veja abaixo) |
+| "Chama a Muse" | Abre a página da Muse no navegador, pronta pra você falar |
+| "Manda pra Muse que ..." | Ele escreve a mensagem no chat da Muse e envia |
+| "Aprende isso" | Pede um comando novo (veja abaixo) |
+| "Edita esse vídeo" | Manda o vídeo pra Muse editar (veja abaixo) |
+| "E o vídeo?" | Ele confere se o vídeo editado já voltou |
 
 Build e publicação levam minutos: ele avisa que está processando e confirma no fim.
 
-### O passo final do Firebase (de propósito manual)
+### "Jarvis, se atualiza" — ele se atualiza sozinho
 
-Publicar o APK sobe o arquivo e confere o hash, mas **não** mexe no Firebase sozinho
-(nenhuma credencial fica embutida no Jarvis). No fim, ele abre:
+Falando **"Jarvis, se atualiza"**, ele verifica os dois caminhos de novidade:
 
-1. O Bloco de Notas com os campos prontos (`firebase-campos.txt` em Documentos):
-   `versao`, `url`, `sha256` e `publicadaEm`.
-2. O console do Firebase no navegador.
+1. **GitHub**: baixa as mudanças que a Muse publicou (`git pull` na pasta dele).
+2. **Pasta local**: arquivos alterados pelo VS Code/Claude Code desde a última
+   atualização.
 
-Você entra em **Banco de dados > sistema > atualizacao_app_entregas**, troca os campos
-pelos do arquivo, salva, e abre o app do motorista para aceitar a atualização.
+Havendo novidade em qualquer um dos dois, ele testa o código novo, gera a versão
+nova (quando roda pelo instalador) e pergunta: "Posso fechar e abrir já atualizado?".
+Com o seu sim, ele fecha e reabre sozinho na versão nova — sem abrir VS Code e sem
+pedir nada ao Claude Code. Se não houver nada novo, ele responde "já estou
+atualizado". Se qualquer etapa falhar (download, teste ou geração), ele continua na
+versão atual e diz o que não deu certo: você nunca fica sem Jarvis.
+
+Quando a atualização traz um comando novo, ao reabrir ele anuncia: "Aprendi um
+comando novo: ..." e já dá pra usar.
+
+### Comando que ele não sabe — e o "aprende isso"
+
+Se você pedir algo que ele não sabe fazer, ele **não inventa**: diz que esse comando
+ainda não existe, oferece comandos parecidos que ele sabe, anota o pedido no arquivo
+`pedidos-nao-atendidos.txt` (na pasta de dados dele) e pergunta se você quer que o
+comando seja criado.
+
+Se você confirmar ("aprende isso"), ele fala "Deixa comigo, vou aprender isso",
+pergunta o que o comando deve fazer, salva a especificação em `pedidos-de-comando/`
+e manda o pedido pra Muse no chat. Quem cria e testa o comando é a Muse (ou o
+Claude Code), pelo GitHub — o Jarvis nunca escreve código sozinho, pra não se
+quebrar. Quando o comando novo é publicado, basta falar **"se atualiza"**: ele
+recebe, reinicia e anuncia o que aprendeu.
+
+### "Edita esse vídeo" — editor local, no seu PC
+
+A edição básica roda **no seu PC, sem depender da Muse nem do Kaggle**:
+
+1. Coloque o vídeo na pasta de entrada (Documentos, Videos-DSL, entrada).
+2. Fale o que quer: "tira as pausas", "corta de 10 a 20 segundos", "junta os
+   vídeos", "coloca legenda", "melhora o áudio", "gera a prévia pro WhatsApp" —
+   ou "edita esse vídeo" para fazer tudo de uma vez.
+3. Ele edita, coloca o resultado na pasta **prontos** (o original nunca é
+   apagado) e abre o vídeo para você assistir, falando o que foi feito.
+
+A legenda é automática e branca com a palavra amarela acompanhando a fala, do
+seu padrão. Limites honestos: na primeira vez ele baixa o modelo de legenda
+(demora um pouco); em vídeo longo a legenda leva minutos; o áudio local melhora
+o básico, mas a voz de estúdio continua sendo da Muse.
+
+**Melhoria pesada (opcional):** "Jarvis, manda pra Muse melhorar" envia o vídeo
+para a Muse fazer voz de estúdio e imagem com IA. Ele abre a conversa, você
+anexa o vídeo com um clique e a edição leva minutos na fila. Pergunte "e o
+vídeo?" que ele confere e abre o resultado quando voltar.
+
+## "Lê o que tá na tela"
+
+Fale "Jarvis, o que tá escrito aí?" que ele tira uma foto da tela **só naquele
+momento** (nunca em segundo plano), lê e resume falando: comentários, erro do
+programa, resposta da Muse. Se a janela aberta for de senha ou banco, ele pede
+a sua confirmação com um clique antes de olhar. A foto vai para o Google (o
+mesmo lugar da voz) e não fica salva no PC.
+
+## Ditado em qualquer janela
+
+"Jarvis, escreve aí: ..." digita na janela que estiver aberta — Instagram,
+WhatsApp, navegador, VS Code. Em janela de conversa ele primeiro fala em qual
+janela vai digitar e pergunta "posso digitar?". Ele **nunca aperta enviar**:
+o envio continua sendo o seu clique.
+
+## Projeto por voz, lembretes e escuta
+
+- "O que mudou no projeto?" — ele fala os arquivos alterados e se tem commit
+  novo esperando no GitHub. "Roda os testes" — roda os testes e fala se passou;
+  se falhar, "lê o erro" lê o problema para você.
+- "Me lembra amanhã às 9 de postar o story" — lembrete falado na hora marcada.
+  "Quais lembretes eu tenho?" lista; "cancela o lembrete do story" cancela.
+  Lembrete é só aviso: ele nunca executa a ação por você.
+- Ele só executa comando quando você chama **"Jarvis"** (ou logo depois de
+  chamar, na mesma conversa) — a TV falando sozinha não vira comando. "Não
+  perturbe" suspende os comandos; "Jarvis, volta a ouvir" reativa. A janela
+  mostra o estado: "esperando você chamar" ou "não perturbe".
 
 ## Como baixar e rodar no seu PC
 

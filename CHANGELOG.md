@@ -25,6 +25,40 @@ em [docs/DIARIO.md](docs/DIARIO.md).
 - `README-ROSIELSON.md` com comandos, instalação e limites.
 - `CLAUDE.md` (mapa do projeto para IAs e manutenção) e `PENDENCIAS.md` (lista viva de
   pendências), no mesmo padrão dos três documentos do Assistência UNI.
+- **Auto-atualização "se atualiza"** (`dev_self_update`): baixa novidade do GitHub e/ou usa
+  o código mais novo da pasta local, testa antes de trocar, gera a versão nova quando
+  instalado e, só com o sim por voz, fecha e reabre atualizado (reiniciador desacoplado).
+  Sem novidade responde "já estou atualizado"; qualquer falha mantém a versão atual. Ao
+  reabrir, anuncia os comandos aprendidos na atualização.
+- **Comando "chamar a Muse"** (`dev_call_claude`): abre a página da Muse no navegador
+  (`JARVIS_CLAUDE_URL`), foca a janela e digita/envia a mensagem ditada. O login continua
+  sendo do Rosielson, uma vez na janela do site.
+- **Comando que não existe + fluxo "aprende isso"**: o Jarvis diz com clareza que o
+  comando ainda não existe (sem inventar ação), oferece comandos parecidos, registra o
+  pedido em `pedidos-nao-atendidos.txt` (`log_unknown_request`) e, com a confirmação,
+  salva a especificação em `pedidos-de-comando/` (`save_command_request`) e manda o pedido
+  à Muse pelo chat. Quem implementa e testa é a Muse/Claude Code pelo GitHub; o Jarvis
+  recebe pelo "se atualiza".
+- **Editor de vídeo local** (`dev_edit_video` e ferramentas `dev_video_*`):
+  edição básica no PC com ffmpeg (tira pausas com margem, corta por tempos
+  falados, junta vídeos, melhora o áudio, prévia leve) e legenda automática com
+  Whisper local (branca, palavra amarela em karaokê). Original nunca
+  sobrescrito; resultado na pasta prontos e aberto no player. O caminho pesado
+  continua como `dev_video_send_claude` ("manda pra Muse melhorar").
+- **Visão de tela** (`read_screen`, permissão "Ver a tela"): foto da tela só sob
+  pedido explícito, leitura falada pelo modelo de visão do Google; janela
+  sensível pede confirmação com clique; imagem não é salva.
+- **Ditado em qualquer janela** (`dev_type_here`/`dev_dictate_here`): digita na
+  janela em foco; conversa pede confirmação por voz; nunca aperta enviar.
+- **Projeto por voz** (`dev_project_changes`/`dev_run_tests`/
+  `dev_read_last_error` + scripts fixos): o que mudou, testes falados e leitura
+  do último erro.
+- **Lembretes por voz** (`set_reminder`/`list_reminders`/`cancel_reminder`):
+  agendamento local persistente com aviso falado na hora; só aviso.
+- **Palavra de ativação e não perturbe** (`set_do_not_disturb`/`set_wake_word`,
+  permissão "Escuta e não perturbe"): comando só executa quando ele chama pelo
+  nome (janela de conversa de 45 s); não perturbe suspende até ele mandar
+  voltar; estado visível na janela.
 
 ### Adicionado
 
