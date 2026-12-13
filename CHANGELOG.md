@@ -23,6 +23,8 @@ em [docs/DIARIO.md](docs/DIARIO.md).
 - **CapCut** na lista fixa de aplicativos.
 - Configurações `JARVIS_PROJETO` e `JARVIS_JDK` para a pasta do projeto e o JDK do build Android.
 - `README-ROSIELSON.md` com comandos, instalação e limites.
+- `CLAUDE.md` (mapa do projeto para IAs e manutenção) e `PENDENCIAS.md` (lista viva de
+  pendências), no mesmo padrão dos três documentos do Assistência UNI.
 
 ### Adicionado
 
