@@ -7,34 +7,83 @@
 
 ## A fazer
 
-### 1. Confirmar a 2.2.1 no POCO (correções do teste da 2.2.0)
-- [ ] Compartilhamento persistente: compartilhar uma vez → WhatsApp →
-  Instagram → Gerenciador de Anúncios, sem novo compartilhamento, com o
-  contexto acompanhando as trocas de app.
+### 1. Correção com o Claude Code — aguardando análise e aprovação
+Decisão do Rosielson em 14/12/2026: **quem corrige nesta rodada é o
+Claude Code**; a Mix apenas preparou o roteiro
+(`REVISAO-CLAUDE-CODE.md`) e não alterou o código do aplicativo nesta
+rodada. O fluxo é em duas etapas: **Etapa 1** só análise e resumo;
+**Etapa 2** correções somente após o Rosielson aprovar o resumo. A
+versão alvo sugerida é **2.2.2** (versionCode 20). **Nenhum item abaixo
+foi testado no aparelho ainda** — o resultado entra aqui depois do
+teste no POCO M8 5G.
+
+- [ ] **Boca:** efeito certo de fala (formas naturais no ritmo da voz),
+  sem ficar feia/mancha, na tela principal, no mini do topo e no
+  flutuante, alinhada em todas as poses.
+- [ ] **Compartilhamento de tela inteira uma vez:** tela inicial →
+  Instagram (inclusive Stories, percebendo elementos pequenos do topo,
+  como o símbolo do Vasco) → WhatsApp → Gerenciador de Anúncios, sem
+  compartilhar de novo e sem precisar compartilhar 2 vezes.
+- [ ] **Apontar:** personagem anda até o ponto, marcador visível no
+  lugar certo enquanto fala aquela parte, passos em ordem e retorno
+  ao lugar original — sem sumir nem ficar sem efeito.
+- [ ] **Áudio no flutuante:** conversa contínua sem breve mute/
+  travamento ao trocar de aplicativo.
+- [ ] **Flutuante responde sempre:** sobre WhatsApp/Instagram, 10
+  perguntas seguidas respondidas sem tocar no personagem, sem precisar
+  entrar/sair para “acordar”, com latência registrada de ~2 s ou menos
+  após o fim da fala.
+- [ ] **Regressão (fumaça rápida):** saudação única; voz audível; sem
+  eco; transcrição em português; pausa só explícita; flutuante aplica
+  de verdade; volume sem estouro; personagem aparece uma vez só;
+  textos Mix; sem “CONECTANDO...” preso; entende as palavras; sem
+  falso “sem internet”; responde após transcrever; interrupção
+  consistente; captura de tela inteira; cota 429 com aviso claro.
 - [ ] Latência real no flutuante (meta ~2 s após terminar de falar) —
   conferir `fimFala->primeiroAudio` no diagnóstico.
 - [ ] Áudio no Instagram com vídeo: volume normal, sem efeito de
   ligação; duck/rampa ao falar por cima.
-- [ ] Boca por sprites visível no flutuante e alinhada em
-  alongar/agachar; personagem parecido com o avatar da Mix (bermuda +
-  tênis) aprovado pelo Rosielson.
 - [ ] Espera natural: gestos espaçados, agachar raro, retorno imediato
   ao chamar “Mix”; nada de gestos durante conversa/apontamento.
-- [ ] Pausa só explícita: ambiente/TV/terceiros não pausam; “pausa”,
-  “fica quieto” e “para de ouvir” funcionam.
 
-### 2. Revisão do Claude Code aguardando resumo do Rosielson
-- Roteiro em `REVISAO-CLAUDE-CODE.md`; ele vai colar no Claude Code,
-  receber o resumo e decidir o que corrigir. Nesta rodada o Claude
-  Code só analisa, sem alterar código.
+**Três critérios de aceitação da correção — testes que provam:**
 
-### 3. Criar a release v2.2.1 no GitHub (auto-atualização)
-- Publicar o APK `mix-2.2.1.apk` como release `v2.2.1` com as notas
-  prontas para o botão “verificar atualização” encontrar a versão.
-  A integração do GitHub lê releases, mas não cria release nem anexa
-  APK; é o passo manual de 1 minuto do Rosielson.
+- [ ] **Áudio ao vivo sem conflito:** Instagram com vídeo rolando +
+  Mix falando por 1 minuto, sem mute/travamento e sem volume
+  estourado; registro sem underruns crescendo.
+- [ ] **Pausa só quando ele mandar:** conversa com outra pessoa/TV por
+  2 minutos sem pausar; “Mix, pausa” pausa; “voltei” retoma.
+- [ ] **Tempo real de verdade:** interromper resposta longa 5×
+  seguidas (5/5 para na hora); no flutuante sobre WhatsApp/Instagram,
+  10 perguntas seguidas respondidas sem tocar no personagem, latência
+  registrada ~2 s ou menos.
 
-### 3. Colar as 3 chaves do Assistência UNI no aplicativo
+### 2. Etapa 1 — análise do Claude Code aguardando resumo
+- Roteiro em `REVISAO-CLAUDE-CODE.md`, com o adendo principal
+  “Sintomas no teste da 2.2.1” (destaque dos três critérios de
+  aceitação + 5 sintomas + lista de regressão dos 17 erros antigos).
+  O Rosielson cola o roteiro no Claude Code e recebe o resumo (tabela
+  dos três critérios + tabela dos 5 sintomas + tabela de regressão +
+  tabela dos 7 problemas da 2.2.0 + plano proposto para a Etapa 2).
+  Na Etapa 1 o Claude Code só analisa, sem alterar código, sem commit
+  e sem APK; o resumo volta pelo Rosielson.
+- **Etapa 2 (só após aprovação):** com o resumo aprovado pelo
+  Rosielson (total ou parcialmente), o Claude Code implementa os itens
+  aprovados, roda a suíte completa, atualiza `CLAUDE.md`,
+  `PENDENCIAS.md` e `CHANGELOG.md`, e deixa o APK pronto para o
+  Rosielson gerar/publicar (ou gera se o ambiente permitir, avisando a
+  questão da chave oficial de assinatura). Push e release só com
+  aprovação explícita dele. Chaves nunca em conversa.
+
+### 3. Criar a release da versão corrigida no GitHub — só após Etapa 2 e teste
+- Publicar o APK da versão corrigida (alvo sugerido: release `v2.2.2`)
+  somente depois das correções da Etapa 2 e do teste no POCO registrado
+  acima. A integração do GitHub lê releases, mas não cria release nem
+  anexa APK; é o passo manual de 1 minuto do Rosielson. Se ele quiser
+  atualizar já para a 2.2.1 antes da correção, a release `v2.2.1`
+  continua sendo esse mesmo passo manual.
+
+### 4. Colar as 3 chaves do Assistência UNI no aplicativo
 - **O que falta:** o Rosielson colar, dentro do aplicativo (Configurações →
   Voz do Mix → Chave 1/2/3), as 3 chaves Gemini de transcrição do
   Assistência UNI, que ficam no `chaves-ia.json` dentro do `segredos.enc`
@@ -46,7 +95,7 @@
   aplicativo (nunca em conversa). O aplicativo testa cada uma e confirma
   falando.
 
-### 4. Publicar a correção de duas etapas do editor de vídeo do PC
+### 5. Publicar a correção de duas etapas do editor de vídeo do PC
 - **O que falta:** a decisão do Rosielson sobre publicar no GitHub a
   correção do editor de vídeo do Jarvis do PC ("edita sem legenda" não pode
   legendar; "agora coloca a legenda" tem que achar o vídeo já editado). A
@@ -54,7 +103,7 @@
 - **Como concluir:** ele aprova, a Mix publica no repositório e ele testa
   no PC com o roteiro de duas etapas.
 
-### 5. Tornar o repositório privado (decisão dele)
+### 6. Tornar o repositório privado (decisão dele)
 - **O que falta:** o Rosielson queria o repositório privado (Settings →
   Danger Zone → Change visibility → Private).
 - **Atenção:** com o repositório privado, a auto-atualização do celular
@@ -64,7 +113,10 @@
 
 ## Em andamento
 
-_Nada em andamento no momento._
+- **Correção com o Claude Code:** Etapa 1 (só análise) em
+  `REVISAO-CLAUDE-CODE.md`, aguardando o resumo voltar pelo Rosielson.
+  Etapa 2 (implementação) só começa após a aprovação dele. Teste da
+  versão corrigida no aparelho pendente.
 
 ## Concluídas
 

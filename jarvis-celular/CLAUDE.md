@@ -19,8 +19,11 @@ virou **Mix** — o personagem do Rosielson (avatar de desenvolvedor em pé)
 mudou, para instalar por cima mantendo chaves e configurações). A palavra
 de ativação é "Mix"; "Jarvis" continua aceito como apelido.
 
-**Versão atual: 2.2.1** (versionCode 19). Android 10+ (minSdk 29), só
-arm64-v8a (aparelho de teste: POCO M8 5G).
+**Versão atual publicada: 2.2.1** (versionCode 19). A correção a partir
+do teste da 2.2.1 está com o Claude Code, em duas etapas (análise e,
+após aprovação do Rosielson, implementação); a versão alvo sugerida é
+**2.2.2** (versionCode 20), ainda sem teste no aparelho registrado.
+Android 10+ (minSdk 29), só arm64-v8a (aparelho de teste: POCO M8 5G).
 
 **Relação com o projeto do PC:** são dois projetos irmãos neste repositório.
 O PC (raiz) é Python/Windows; o celular (esta pasta) é Java/Android. Eles
@@ -32,10 +35,44 @@ que vale para os dois deve ser espelhada nos dois mapas.
 **Documentos irmãos desta pasta:**
 
 - `PENDENCIAS.md` — o que falta fazer/testar no celular.
-- `CHANGELOG.md` — histórico de versões 1.0.0 → 2.2.1.
+- `CHANGELOG.md` — histórico de versões 1.0.0 → 2.2.1 (a entrada da versão corrigida entra na Etapa 2).
 - `README.md` — o que o aplicativo faz e como compilar.
 - `LIBS-E-RECURSOS.md` — bibliotecas e binários fora do snapshot de texto.
-- `REVISAO-CLAUDE-CODE.md` — roteiro de análise (sem alterar código) para o Claude Code revisar os problemas do teste real; o resumo volta pelo Rosielson.
+- `REVISAO-CLAUDE-CODE.md` — roteiro em duas etapas para o Claude Code: Etapa 1 só análise e resumo; Etapa 2 correções somente após aprovação do Rosielson.
+
+## Revisão em andamento
+
+**Decisão do Rosielson (14/12/2026): quem corrige nesta rodada é o
+Claude Code.** A Mix apenas preparou o roteiro e não fará as correções
+desta rodada. O roteiro completo está em
+[`REVISAO-CLAUDE-CODE.md`](REVISAO-CLAUDE-CODE.md) — leia esse arquivo
+antes de qualquer trabalho de correção.
+
+- **Etapa 1 — só análise:** o Claude Code analisa o código e devolve um
+  resumo priorizado. Nesta etapa, não altera código, não cria commit,
+  não publica nada e não gera APK.
+- **Etapa 2 — correções após aprovação:** só depois que o Rosielson
+  aprovar o resumo (total ou parcialmente), o Claude Code implementa os
+  itens aprovados, roda a suíte completa, atualiza `CLAUDE.md`,
+  `PENDENCIAS.md` e `CHANGELOG.md`, e deixa o APK pronto para o
+  Rosielson gerar/publicar (ou gera se o ambiente permitir, avisando a
+  questão da chave oficial de assinatura). Push e release só com
+  aprovação explícita dele. Chaves nunca são pedidas em conversa.
+- A análise cobre, como prioridade, os **três critérios de aceitação da
+  correção** (áudio ao vivo sem conflito; pausa só quando ele mandar;
+  tempo real de verdade — cada um com o teste que prova), os **5
+  sintomas do teste da 2.2.1** (boca feia/sem efeito certo;
+  compartilhamento ainda por aplicativo, incluindo não ver o símbolo
+  do Vasco nos Stories; apontar que some e não aponta; áudio com breve
+  mute/travamento no flutuante; flutuante ainda às vezes não
+  responde/demora), a **lista de regressão** dos 17 erros antigos e os
+  7 problemas originais do teste da 2.2.0.
+- O **resumo volta pelo Rosielson**: ele lê o resumo do Claude Code, pode
+  mandar para a Mix conferir e só então aprova o que corrigir. Nenhuma
+  correção começa antes dessa aprovação.
+- A versão alvo sugerida é **2.2.2** (versionCode 20). Não trate nenhum
+  item da revisão como testado no aparelho até o resultado ser
+  registrado no `PENDENCIAS.md`.
 
 ## 2. Mapa de arquivos
 
@@ -209,10 +246,16 @@ resultado entra no `PENDENCIAS.md`.
 
 Resumo — a lista viva fica no `PENDENCIAS.md`:
 
+- **Correção com o Claude Code aguardando análise/aprovação** a partir
+  dos 5 sintomas do teste da 2.2.1; roteiro em duas etapas em
+  `REVISAO-CLAUDE-CODE.md`, resumo voltando pelo Rosielson, e teste da
+  versão corrigida no POCO pendente.
 - Teste da 2.1.7 no POCO (bolinha aparece ao ativar e sobrevive a trocar
   de aplicativo).
-- Criar a release `v2.1.7` (passo manual de 1 minuto) para a
-  auto-atualização encontrar a versão.
+- Criar a release da versão corrigida após a Etapa 2 e o teste no POCO
+  (passo manual de 1 minuto) para a auto-atualização encontrar a
+  versão. A release `v2.2.1` continua sendo manual se ele quiser
+  atualizar já para a 2.2.1.
 - Colar as 3 chaves do Assistência UNI no app (rodízio acaba com o limite
   por minuto da chave única).
 - Publicar a correção de duas etapas do editor de vídeo do PC (decisão
