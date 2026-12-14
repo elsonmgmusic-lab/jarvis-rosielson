@@ -77,6 +77,8 @@ Onde olhar: `SessaoLive.java` (streaming, VAD, turnos, reconexão), `ServicoBolh
 
 No teste da 2.2.1, a boca do personagem ficou feia e sem o efeito certo de fala: não convence que ele está falando (forma, ritmo ou aparência errados). A boca deve abrir e fechar no ritmo da fala, com formas naturais (fechada, leve, média, aberta e “o”), sem virar mancha, sem tremor e sem desalinhar do rosto em nenhuma pose.
 
+Foto do teste da 2.2.1 (tela principal, personagem falando): a boca aparece como uma mancha oval escura avermelhada com dentes desenhados por cima, grande demais para o rosto, desalinhada da boca do desenho e com aspecto de borrão/ferida — não parece boca falando. O sprite de boca aberta está desproporcional e mal posicionado; a correção precisa de boca desenhada no estilo do personagem, tamanho e posição conferidos no rosto ampliado, com prévia aprovada pelo Rosielson.
+
 Onde olhar:
 - `VisaoPersonagem.java` — desenho da boca sobre o sprite e do personagem.
 - `PersonagemFlutuante.java` — abertura da boca, envelope de amplitude, histerese, âncoras por pose (`ancoraBoca()`), poses/gestos e escala das formas abertas.
