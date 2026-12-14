@@ -147,11 +147,29 @@ public final class AudioEntrada {
 
         /** Aplica o ganho a um bloco e devolve um bloco novo (o original fica intacto). */
         public byte[] aplicar(byte[] pcm) {
+            return aplicar(pcm, true);
+        }
+
+        /**
+         * Idem, escolhendo se o ganho pode se ADAPTAR neste bloco.
+         *
+         * 2.2.2: enquanto o Mix fala (e logo depois, enquanto o eco
+         * morre), o ganho fica CONGELADO no valor aprendido com a voz
+         * dele. Antes ele se adaptava ao eco residual e o levava ao
+         * mesmo volume de uma pessoa falando (alvo RMS 0,30, até 40x):
+         * o detector de interrupção via "fala" onde só havia eco e
+         * cortava o Mix no meio da frase. Congelado, o limitador de
+         * pico continua valendo.
+         */
+        public byte[] aplicar(byte[] pcm, boolean adaptar) {
             if (!blocoValido(pcm)) return pcm == null ? new byte[0] : pcm;
             double rms = nivelRms(pcm);
             double pico = nivelPico(pcm);
             ultimoNivelBruto = rms;
-            if (blocoTemVoz(rms, pico)) {
+            if (!adaptar) {
+                // Congelado: não aprende nada deste bloco (nem a contagem
+                // de silêncio, para o salto pós-silêncio não disparar no eco).
+            } else if (blocoTemVoz(rms, pico)) {
                 // RMS de referência: com RMS baixíssimo mas pico de voz,
                 // estima o RMS pela crista típica da voz (pico/4) para
                 // não pedir ganho infinito nem ficar surdo.

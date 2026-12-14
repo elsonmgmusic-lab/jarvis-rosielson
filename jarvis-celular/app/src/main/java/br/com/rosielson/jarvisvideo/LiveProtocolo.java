@@ -190,8 +190,11 @@ public final class LiveProtocolo {
                 .append(JsonMini.escapar(VozGemini.vozSegura(voz))).append("\"}}}},");
         String instrucao = persona == null ? "" : persona;
         if (!completo) {
+            // 2.2.2: o setup mínimo vai sem languageCodes (degrau de
+            // diagnóstico), então o idioma é reforçado pela instrução.
             instrucao += " [Modo simples desta sessão: você não tem funções agora; "
-                    + "converse e responda com o que sabe, em frases curtas.]";
+                    + "converse e responda com o que sabe, em frases curtas. "
+                    + "Fale e entenda sempre em português do Brasil.]";
         }
         sb.append("\"systemInstruction\":{\"parts\":[{\"text\":\"")
                 .append(JsonMini.escapar(instrucao)).append("\"}]},");
@@ -249,6 +252,22 @@ public final class LiveProtocolo {
      */
     public static String montarActivityEnd() {
         return "{\"realtimeInput\":{\"activityEnd\":{}}}";
+    }
+
+    /**
+     * Fim do áudio do microfone (2.2.2), para fechar o turno dele quando
+     * o VAD do servidor não fechou.
+     *
+     * O activityEnd acima só vale com a detecção automática DESLIGADA —
+     * e a sessão completa usa a automática, então o sinal era ignorado
+     * (ou recusado) e a vigia "forçava" um turno que nunca fechava. O
+     * audioStreamEnd é aceito com a detecção automática ligada: avisa
+     * que o microfone parou, o servidor descarrega o que tinha e fecha
+     * o turno. Depois dele a SessaoLive manda ~900 ms de silêncio para
+     * o VAD ver o fim da fala com certeza.
+     */
+    public static String montarFimAudio() {
+        return "{\"realtimeInput\":{\"audioStreamEnd\":true}}";
     }
 
     /** Texto avulso para o modelo (avisos internos: edição pronta, cancelamento na tela...). */

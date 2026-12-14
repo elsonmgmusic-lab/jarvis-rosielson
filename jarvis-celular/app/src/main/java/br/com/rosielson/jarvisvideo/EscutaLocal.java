@@ -181,7 +181,7 @@ public final class EscutaLocal {
                     boolean houveVoz = pico >= AudioEntrada.PICO_VOZ_PRESENTE;
                     ouvinte.aoEvento("escuta local: fim de fala fonte="
                             + AudioEntrada.nomeFonte(fonteAtual) + " " + stats.resumo()
-                            + " texto=\"" + textoFinal + "\"");
+                            + " texto=" + Privacidade.resumo(textoFinal));
                     // Voz baixa repetida: avisa na tela e o comparador
                     // pode trocar para a fonte de maior nível útil.
                     boolean baixa = stats.vozBaixa();

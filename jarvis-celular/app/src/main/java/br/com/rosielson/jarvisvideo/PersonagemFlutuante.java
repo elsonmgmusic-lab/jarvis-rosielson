@@ -37,8 +37,20 @@ public final class PersonagemFlutuante {
     public static final double BOCA_AGACHAR_X = 0.513;
     public static final double BOCA_AGACHAR_Y = 0.449;
     public static final double BOCA_AGACHAR_LARGURA = 0.064;
-    /** Altura máxima da abertura como fração da largura dos lábios. */
-    public static final double BOCA_ALTURA_MAX = 0.30;
+    /**
+     * Altura máxima da abertura como fração da largura dos lábios.
+     * 2.2.2: 0,30 → 0,55. Com a boca desenhada pelo código (sprites
+     * desligados), 0,30 dava ~6 px no flutuante: a boca quase não mexia.
+     */
+    public static final double BOCA_ALTURA_MAX = 0.55;
+    /**
+     * 2.2.2: sprites de boca DESLIGADOS. A foto do teste da 2.2.1
+     * mostrou a boca de sprite grande demais, fora do lugar e com cara
+     * de mancha. Até o Rosielson aprovar sprites redesenhados (com
+     * prévia), a boca é a desenhada pelo código, em tons naturais, no
+     * ponto medido da imagem.
+     */
+    public static final boolean BOCA_POR_SPRITES = false;
     /** Abertura abaixo disto é boca fechada (fica a boca do desenho). */
     public static final double BOCA_MORTA = 0.10;
     /** Proporção do sprite (largura/altura = 580/866). */
@@ -362,17 +374,9 @@ public final class PersonagemFlutuante {
      * cobrir bigode/queixo); fechada é transparente e fica 1,0.
      */
     public static double escalaBoca(Boca forma) {
-        if (forma == null) return 1.0;
-        switch (forma) {
-            case LEVE:
-                return 1.15;
-            case MEDIA:
-            case ABERTA:
-            case O:
-                return 1.30;
-            default:
-                return 1.0;
-        }
+        // 2.2.2: sem escala extra. O 1,3x da 2.2.1 deixava a boca grande
+        // e deslocada da boca do desenho (a "mancha" da foto do teste).
+        return 1.0;
     }
 
     /**

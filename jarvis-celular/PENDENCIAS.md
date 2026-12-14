@@ -7,15 +7,15 @@
 
 ## A fazer
 
-### 1. Correção com o Claude Code — aguardando análise e aprovação
+### 1. Testar a 2.2.2 no POCO — correção feita, falta o teste
 Decisão do Rosielson em 14/12/2026: **quem corrige nesta rodada é o
 Claude Code**; a Mix apenas preparou o roteiro
-(`REVISAO-CLAUDE-CODE.md`) e não alterou o código do aplicativo nesta
-rodada. O fluxo é em duas etapas: **Etapa 1** só análise e resumo;
-**Etapa 2** correções somente após o Rosielson aprovar o resumo. A
-versão alvo sugerida é **2.2.2** (versionCode 20). **Nenhum item abaixo
-foi testado no aparelho ainda** — o resultado entra aqui depois do
-teste no POCO M8 5G.
+(`REVISAO-CLAUDE-CODE.md`). As duas etapas foram feitas no mesmo dia:
+**Etapa 1** (análise, `RESUMO-ETAPA1-CLAUDE-CODE.md`) e **Etapa 2**
+(correções da versão **2.2.2**, versionCode 20, detalhe no
+`CHANGELOG.md`). A 2.2.2 compila e passa nos 835 testes de lógica, mas
+**nenhum item abaixo foi testado no aparelho ainda** — o resultado
+entra aqui depois do teste no POCO M8 5G.
 
 - [ ] **Boca:** efeito certo de fala (formas naturais no ritmo da voz),
   sem ficar feia/mancha, na tela principal, no mini do topo e no
@@ -58,34 +58,52 @@ teste no POCO M8 5G.
   10 perguntas seguidas respondidas sem tocar no personagem, latência
   registrada ~2 s ou menos.
 
-### 2. Etapa 1 — resumo entregue, aguardando aprovação do Rosielson
-- **Resumo entregue em 14/12/2026:**
-  [`RESUMO-ETAPA1-CLAUDE-CODE.md`](RESUMO-ETAPA1-CLAUDE-CODE.md) (3
-  critérios, 5 sintomas, 17 regressões, 7 problemas da 2.2.0, erros
-  P0–P3, ordem, plano da Etapa 2 e 6 perguntas). Suíte de lógica rodada
-  só para leitura: 794 OK. Nenhum código alterado. Falta o Rosielson
-  (ou a Mix, a pedido dele) conferir e aprovar o que corrigir, e
-  responder às perguntas (tela contínua, pausa com o nome, assinatura).
-- Roteiro em `REVISAO-CLAUDE-CODE.md`, com o adendo principal
-  “Sintomas no teste da 2.2.1” (destaque dos três critérios de
-  aceitação + 5 sintomas + lista de regressão dos 17 erros antigos).
-  O Rosielson cola o roteiro no Claude Code e recebe o resumo (tabela
-  dos três critérios + tabela dos 5 sintomas + tabela de regressão +
-  tabela dos 7 problemas da 2.2.0 + plano proposto para a Etapa 2).
-  Na Etapa 1 o Claude Code só analisa, sem alterar código, sem commit
-  e sem APK; o resumo volta pelo Rosielson.
-- **Etapa 2 (só após aprovação):** com o resumo aprovado pelo
-  Rosielson (total ou parcialmente), o Claude Code implementa os itens
-  aprovados, roda a suíte completa, atualiza `CLAUDE.md`,
-  `PENDENCIAS.md` e `CHANGELOG.md`, e deixa o APK pronto para o
-  Rosielson gerar/publicar (ou gera se o ambiente permitir, avisando a
-  questão da chave oficial de assinatura). Push e release só com
-  aprovação explícita dele. Chaves nunca em conversa.
+**Roteiro de teste da 2.2.2 no POCO (um por correção):**
 
-### 3. Criar a release da versão corrigida no GitHub — só após Etapa 2 e teste
-- Publicar o APK da versão corrigida (alvo sugerido: release `v2.2.2`)
-  somente depois das correções da Etapa 2 e do teste no POCO registrado
-  acima. A integração do GitHub lê releases, mas não cria release nem
+- [ ] 20 toques rápidos e 10 arrastadas no personagem: nenhuma pausa.
+  Toque longo (segurar ~0,6 s) pausa e retoma.
+- [ ] 10 perguntas seguidas no flutuante sobre WhatsApp e Instagram,
+  sem tocar: 10 respostas, latência de ~2 s ou menos e nenhum "voltei".
+- [ ] Interromper uma resposta longa 5 vezes: 5 de 5 param na hora.
+- [ ] Instagram com vídeo e Mix falando por 1 minuto: sem mute, sem
+  travar; no registro, nenhuma linha "alto-falante secou ... no meio
+  do turno".
+- [ ] 2 minutos de conversa com outra pessoa ou TV: sem pausa.
+  "Mix, pausa" pausa; "pausa" sem o nome não pausa; "voltei" retoma.
+- [ ] Consentir a tela inteira uma vez e ir aos Stories: ele vê o
+  símbolo do Vasco sem pedir de novo; "para de olhar" desliga o aviso
+  de gravação.
+- [ ] "Onde fica o botão de curtir?": o personagem anda e aponta o
+  coração, 5 de 5, e volta ao lugar.
+- [ ] Frase longa gravada em câmera lenta: boca abre por sílaba e fecha
+  nas pausas, sem mancha.
+- [ ] Os 17 testes rápidos da tabela de regressão
+  (`RESUMO-ETAPA1-CLAUDE-CODE.md`).
+- [ ] Mandar o "Ver / copiar registro de erros" depois do teste. Na
+  2.2.2 ele não traz mais as frases ditas, só o tamanho delas.
+
+### 2. Enviar a 2.2.2 ao GitHub e gerar o APK oficial — só com aprovação
+- **Aprovação:** em 14/12/2026 o Rosielson aprovou o resumo inteiro da
+  Etapa 1 ("agora pode corrigir tudo"). As duas decisões abertas ficaram
+  como o resumo sugeria: (1) consentir a tela inteira liga o
+  acompanhamento contínuo até ele dizer "para de olhar"; (2) pausar por
+  voz exige o nome ("Mix, pausa").
+- **Feito:** Etapa 2 implementada no código, suíte de lógica com 835 OK
+  (eram 794), versão 2.2.2 / versionCode 20 no `build-apk.sh` e no
+  aplicativo. Documentos atualizados.
+- **Falta:** o Rosielson aprovar o envio do código ao GitHub (o Claude
+  Code não faz push sem ordem) e a Mix ou o Rosielson gerar o APK com a
+  chave oficial — este PC não tem a chave, e APK com outra chave não
+  instala por cima do oficial.
+- **Atenção na assinatura:** o `build-apk.sh` assina com uma chave de
+  caminho fixo do ambiente da Mix. Ele **não** lê as variáveis
+  `JARVIS_KEYSTORE`/`JARVIS_KEYSTORE_PASS`/`JARVIS_KEY_ALIAS` que o mapa
+  cita. Quem gerar o APK em outro lugar precisa ajustar essa linha (sem
+  colocar a chave nem a senha no repositório).
+
+### 3. Criar a release da versão corrigida no GitHub — só após o teste
+- Publicar o APK da 2.2.2 (release `v2.2.2`) somente depois do teste no
+  POCO registrado acima e da ordem do Rosielson. A integração do GitHub lê releases, mas não cria release nem
   anexa APK; é o passo manual de 1 minuto do Rosielson. Se ele quiser
   atualizar já para a 2.2.1 antes da correção, a release `v2.2.1`
   continua sendo esse mesmo passo manual.
@@ -118,13 +136,31 @@ teste no POCO M8 5G.
   mas o token precisa estar colado. Sem token, a atualização só encontra
   versão com o repositório público.
 
+### 7. Conferir os nomes dos modelos da Live
+- A escada `MODELOS_LIVE` (`LiveProtocolo.java`) tem nomes que não deu
+  para conferir fora do aparelho. Nome que não existe só atrasa a
+  conexão. A Mix (ou o registro de erros do POCO) confirma quais existem
+  hoje; os que não existem saem da lista.
+
+### 8. Desenhos novos da boca (decisão do Rosielson)
+- Na 2.2.2 a boca por imagens (`boca_*.png`) ficou desligada
+  (`PersonagemFlutuante.BOCA_POR_SPRITES = false`): o desenho suave
+  acompanha o som. As imagens não estão no repositório, então o
+  alinhamento delas só se confere no aparelho. Para voltar a usar
+  imagens, precisa de desenhos novos aprovados por ele.
+
+### 9. Posição inicial do personagem flutuante (decisão do Rosielson)
+- O personagem começa no canto de cima, à direita, e cobre o topo dos
+  Stories. Na pergunta sobre a tela ele some por um instante (a imagem
+  sai sem ele), mas na tela continua cobrindo. Mudar o lugar padrão é
+  decisão dele.
+
 ## Em andamento
 
-- **Correção com o Claude Code:** Etapa 1 (só análise) concluída em
-  14/12/2026; resumo em `RESUMO-ETAPA1-CLAUDE-CODE.md`, aguardando a
-  aprovação do Rosielson.
-  Etapa 2 (implementação) só começa após a aprovação dele. Teste da
-  versão corrigida no aparelho pendente.
+- **Correção com o Claude Code:** Etapa 1 (análise) e Etapa 2
+  (correções da 2.2.2) concluídas em 14/12/2026. Falta aprovar o envio
+  ao GitHub, gerar o APK com a chave oficial e testar no POCO (itens 1
+  a 3 acima).
 
 ## Concluídas
 

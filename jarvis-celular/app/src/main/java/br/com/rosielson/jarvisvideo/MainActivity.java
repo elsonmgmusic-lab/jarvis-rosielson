@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
     private static final int COD_NOTIFICACOES = 22;
 
     /** Versão desta entrega (comparada com a release do GitHub na auto-atualização). */
-    private static final String VERSAO_ATUAL = "2.2.1";
+    private static final String VERSAO_ATUAL = "2.2.2";
 
     private Editor editor;
     private VozLegenda vozLegenda;
@@ -114,6 +114,16 @@ public class MainActivity extends Activity {
     private int bocaGeracao = 0;
     // Pontos da explicação aguardando a Live começar a falar (2.1.8).
     private java.util.List<ApontarTela.Ponto> pendenteApontamento;
+    /**
+     * 2.2.2: o modelo estava no meio de um turno quando os pontos
+     * chegaram — eles esperam o turno SEGUINTE (o da explicação).
+     */
+    private boolean apontamentoEsperaTurnoSeguinte = false;
+    /** O modelo tem um turno de fala aberto (transcrição de saída sem fim de turno). */
+    private boolean turnoModeloAbertoLive = false;
+    private final Runnable apontamentoPorPrazo = () -> despacharApontamento("prazo de 10 s");
+    /** O diálogo de compartilhar a tela do Android está aberto (o onPause não é saída). */
+    private boolean dialogoTelaAberto = false;
     private boolean ouvindoClassico = false; // apertar-para-falar ouvindo agora
     private SpeechRecognizer reconhecedorClassico;
     private VideoView previa;
@@ -1398,7 +1408,7 @@ public class MainActivity extends Activity {
         String local = Dialogo.respostaLocal(textoLimpo, horaAgoraFalada(), dataHojeFalada(),
                 videoAtual != null && videoAtual.exists(), ocupado);
         if (local != null) {
-            RegistroErros.evento(this, "conversa", "caminho=local para \"" + falaOriginal + "\"");
+            RegistroErros.evento(this, "conversa", "caminho=local para " + Privacidade.resumo(falaOriginal));
             historicoDialogo.registrarUsuario(falaOriginal);
             historicoDialogo.registrarMix(local);
             mostrarStatus(local);
@@ -1416,7 +1426,8 @@ public class MainActivity extends Activity {
                             c -> DialogoGemini.perguntar(c, historicoDialogo, falaOriginal,
                                     snapshotRede().status),
                             DiagnosticoConexao.Etapa.CONVERSA);
-                    RegistroErros.evento(this, "conversa", "caminho=texto-gemini para \"" + falaOriginal + "\"");
+                    RegistroErros.evento(this, "conversa", "caminho=texto-gemini para "
+                            + Privacidade.resumo(falaOriginal));
                     if (geracao != geracaoDialogo || destruida) return;
                     historicoDialogo.registrarUsuario(falaOriginal);
                     historicoDialogo.registrarMix(resposta);
@@ -1537,6 +1548,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (requestCode == COD_CAPTURA_TELA) {
+            dialogoTelaAberto = false;
             if (fluxoTelaPermitirTudo) {
                 // "Permitir tudo": guarda o token para a próxima leitura
                 // de tela não abrir o diálogo de novo; não captura nada.
@@ -1566,7 +1578,10 @@ public class MainActivity extends Activity {
                     veioDeSegundoPlanoCaptura = false;
                     moveTaskToBack(true);
                 }
-                capturarTelaComPermissao(resultCode, data);
+                // 2.2.2: o consentimento de tela inteira liga o
+                // acompanhamento contínuo (até "para de olhar"); antes
+                // era uma foto só e cada pergunta pedia o diálogo de novo.
+                iniciarLeituraComAcompanhamento(resultCode, data);
             } else {
                 if (destinoAcompanhamento) {
                     destinoAcompanhamento = false;
@@ -2077,7 +2092,8 @@ public class MainActivity extends Activity {
                     return;
                 }
                 ultimaParcialClassica = "";
-                RegistroErros.evento(MainActivity.this, "escuta", "apertar-para-falar: ouviu \"" + lista.get(0) + "\"");
+                RegistroErros.evento(MainActivity.this, "escuta", "apertar-para-falar: ouviu "
+                        + Privacidade.resumo(lista.get(0)));
                 interpretarPedido(lista.get(0).toLowerCase(Locale.ROOT));
             }
             @Override public void onPartialResults(Bundle partialResults) {
@@ -2659,6 +2675,10 @@ public class MainActivity extends Activity {
 
         @Override public void aoTranscricaoSaida(String texto) {
             runOnUiThread(() -> {
+                turnoModeloAbertoLive = true;
+                if (pendenteApontamento != null && !apontamentoEsperaTurnoSeguinte && falandoLive) {
+                    despacharApontamento("fala da explicação em andamento");
+                }
                 textoMixLive.append(texto);
                 if (textoMix != null) {
                     String t = textoMixLive.toString().trim();
@@ -2669,6 +2689,10 @@ public class MainActivity extends Activity {
 
         @Override public void aoFimDeTurno() {
             runOnUiThread(() -> {
+                // 2.2.2: o turno em que os pontos chegaram acabou; o
+                // próximo é o da explicação.
+                turnoModeloAbertoLive = false;
+                apontamentoEsperaTurnoSeguinte = false;
                 turnoUsuarioFechado = true;
                 String fala = turnoUsuarioLive.toString().trim();
                 boolean duvidoso = sessaoLive != null && sessaoLive.ultimoTurnoTranscricaoDuvidosa();
@@ -2679,7 +2703,8 @@ public class MainActivity extends Activity {
                 } else if (!fala.isEmpty()) {
                     ultimaFala.setText("Você: \"" + fala + "\"");
                     RegistroErros.evento(MainActivity.this, "live",
-                            "decisão: conversa respondida pelo modelo para \"" + fala + "\" [caminho=live]");
+                            "decisão: conversa respondida pelo modelo para " + Privacidade.resumo(fala)
+                                    + " [caminho=live]");
                     // 2.1.5: respostas pendentes de "sim" por voz (olhar a
                     // tela, permissão da bolinha, escolha de cópia).
                     tratarRespostasPendentesLive(fala);
@@ -2698,6 +2723,8 @@ public class MainActivity extends Activity {
             RegistroErros.evento(MainActivity.this, "live",
                     "interrupção (barge-in): ele falou por cima e o Mix parou para ouvir");
             runOnUiThread(() -> {
+                turnoModeloAbertoLive = false;
+                apontamentoEsperaTurnoSeguinte = false;
                 mostrarStatus("Pode falar, Rosielson. Tô ouvindo.");
                 atualizarEstadoUI();
             });
@@ -2725,11 +2752,11 @@ public class MainActivity extends Activity {
         @Override public void aoEstadoFala(boolean falando) {
             runOnUiThread(() -> {
                 falandoLive = falando;
-                if (falando && pendenteApontamento != null) {
-                    // A explicação começou a ser falada: o personagem anda
-                    // até os pontos na ordem das frases (2.1.8).
-                    EstadoBolha.apontar(pendenteApontamento);
-                    pendenteApontamento = null;
+                if (falando && pendenteApontamento != null && !apontamentoEsperaTurnoSeguinte) {
+                    // A explicação começou a ser falada (a voz já está
+                    // saindo: o colchão de áudio encheu): o personagem
+                    // anda até os pontos na ordem das frases (2.1.8).
+                    despacharApontamento("início da fala");
                 }
                 if (!falando) {
                     EstadoBolha.definirAmplitudeFala(0);
@@ -2787,7 +2814,8 @@ public class MainActivity extends Activity {
             if (Conversa.querPausarExplicito(f, tokens, chamou, janelaLiveAberta())) {
                 ultimoComandoPausaExplicitoMs = agora;
                 pausaConversaLive = true;
-                RegistroErros.evento(this, "live", "pausa de conversa EXPLÍCITA: \"" + turno.trim() + "\"");
+                RegistroErros.evento(this, "pausa", "motivo=comando de voz com o nome (gatilho=\""
+                        + Conversa.gatilhoPausa(f, tokens) + "\")");
                 mostrarStatus("Pausado. Diga \"Mix, voltei\" para retomar.");
                 if (sessaoLive != null) sessaoLive.enviarTextoSistema(
                         "[aviso interno] O Rosielson mandou você ficar quieto com um comando explícito. "
@@ -2882,13 +2910,14 @@ public class MainActivity extends Activity {
                         || Conversa.comandoExplicitoRecente(
                                 System.currentTimeMillis(), ultimoComandoPararExplicitoMs);
                 if (!explicitoParar) {
-                    RegistroErros.evento(this, "live",
-                            "parar_de_ouvir ignorado: sem comando explícito recente (\""
-                                    + turnoParar.trim() + "\")");
-                    responderLive(chamada, "IGNORE: não houve comando explícito de parar de ouvir. "
-                            + "Continue a conversa normalmente.");
+                    RegistroErros.evento(this, "pausa",
+                            "parar_de_ouvir RECUSADO: sem comando explícito recente "
+                                    + Privacidade.resumo(turnoParar));
+                    responderLive(chamada, "NÃO parei de ouvir: não houve comando explícito. NÃO "
+                            + "diga que vai parar de ouvir. Continue a conversa normalmente.");
                     break;
                 }
+                RegistroErros.evento(this, "pausa", "motivo=parar de ouvir por comando explícito");
                 responderLive(chamada, "Ele pediu para parar de ouvir. Despeça-se em uma frase curta.");
                 handler.postDelayed(() -> { if (liveAtivo) pausarLive(); }, 3500);
                 break;
@@ -2906,14 +2935,20 @@ public class MainActivity extends Activity {
                         || Conversa.comandoExplicitoRecente(
                                 System.currentTimeMillis(), ultimoComandoPausaExplicitoMs));
                 if (!explicito) {
-                    RegistroErros.evento(this, "live",
-                            "pausar_conversa ignorado: sem comando explícito (\""
-                                    + turno.trim() + "\")");
-                    responderLive(chamada, "IGNORE a pausa: não houve comando explícito de pausa "
-                            + "(\"pausa\", \"fica quieto\"). Continue a conversa e responda o "
-                            + "Rosielson normalmente; nunca pause por intenção.");
+                    RegistroErros.evento(this, "pausa",
+                            "pausar_conversa RECUSADA: sem comando explícito com o nome "
+                                    + Privacidade.resumo(turno));
+                    // 2.2.2: o modelo não pode anunciar "vou ficar quieto"
+                    // quando a pausa foi recusada (soava como pausa e ele
+                    // continuava ouvindo).
+                    responderLive(chamada, "A pausa NÃO aconteceu: só pauso com o nome e uma "
+                            + "ordem clara (\"Mix, pausa\" ou \"Mix, fica quieto\"). NÃO diga que "
+                            + "vai ficar quieto nem que vai pausar. Continue a conversa e responda "
+                            + "o Rosielson normalmente.");
                     break;
                 }
+                RegistroErros.evento(this, "pausa", "motivo=ferramenta pausar_conversa com comando "
+                        + "explícito (gatilho=\"" + Conversa.gatilhoPausa(f, tokens) + "\")");
                 ultimoComandoPausaExplicitoMs = System.currentTimeMillis();
                 pausaConversaLive = true;
                 runOnUiThread(() -> {
@@ -3434,7 +3469,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String resposta = executarComRodizio(c -> GeminiConsulta.buscarComGoogle(c, consulta.trim()));
-                RegistroErros.evento(this, "busca", "caminho=busca-google para \"" + resumir(consulta, 60) + "\"");
+                RegistroErros.evento(this, "busca", "caminho=busca-google para " + Privacidade.resumo(consulta));
                 runOnUiThread(() -> retorno.pronto(resposta));
             } catch (Exception e) {
                 RegistroErros.registrar(this, "busca web", e);
@@ -3545,7 +3580,7 @@ public class MainActivity extends Activity {
             RegistroErros.registrar(this, "agendar lembrete", e);
         }
         atualizarListaLembretes();
-        RegistroErros.evento(this, "lembretes", "criado: \"" + resumir(oQue, 60) + "\" para " + quando.descricao);
+        RegistroErros.evento(this, "lembretes", "criado: " + Privacidade.resumo(oQue) + " para " + quando.descricao);
         return "Lembrete criado, Rosielson: " + oQue + ", " + quando.descricao + ".";
     }
 
@@ -4028,7 +4063,8 @@ public class MainActivity extends Activity {
                     .getBoolean("tela_explicada", false);
             String explicacao = primeiraVez
                     ? "Para olhar a tela, o Android vai pedir uma permissão. "
-                            + "Eu só capturo quando você pede, e a imagem não fica salva no celular. "
+                            + "Eu vejo a tela só enquanto o compartilhamento estiver ligado, até "
+                            + "você dizer para de olhar, e nenhuma imagem fica salva no celular. "
                     : "";
             getSharedPreferences("jarvisvideo", MODE_PRIVATE)
                     .edit().putBoolean("tela_explicada", true).apply();
@@ -4039,9 +4075,11 @@ public class MainActivity extends Activity {
                         + "É uma vez só: depois eu acompanho sua tela para onde você for.");
             } else {
                 mostrarStatus("Toque em Tela inteira e depois em Iniciar agora. Depois, abra a tela "
-                        + "que você quer que eu veja: capturo em 5 segundos.");
+                        + "que você quer que eu veja: capturo em 5 segundos e sigo vendo até "
+                        + "você dizer \"para de olhar\".");
                 falar(explicacao + "Toque em Tela inteira e depois em Iniciar agora. "
-                        + "Depois abra a tela que você quer que eu veja: capturo em cinco segundos.");
+                        + "Depois abra a tela que você quer que eu veja: capturo em cinco segundos, "
+                        + "e sigo vendo até você dizer para de olhar.");
             }
             Intent pedido;
             if (CapturaLogica.usarConfigTelaInteira(android.os.Build.VERSION.SDK_INT)) {
@@ -4054,12 +4092,36 @@ public class MainActivity extends Activity {
                 RegistroErros.evento(this, "captura",
                         "diálogo de captura: padrão (Android anterior ao 14)");
             }
+            dialogoTelaAberto = true;
             startActivityForResult(pedido, COD_CAPTURA_TELA);
         } catch (Exception e) {
             RegistroErros.registrar(this, "olhar a tela (permissão)", e);
             encerrarOlharTela();
             falar("Não consegui pedir a permissão de leitura da tela, Rosielson.");
         }
+    }
+
+    /**
+     * Guarda os pontos até a explicação começar a ser falada (2.2.2).
+     * Se o modelo estava no meio de outro turno, espera o próximo; e um
+     * prazo de 10 s garante que os pontos nunca se perdem.
+     */
+    private void prepararApontamentoLive(java.util.List<ApontarTela.Ponto> pontos) {
+        pendenteApontamento = pontos;
+        apontamentoEsperaTurnoSeguinte = falandoLive || turnoModeloAbertoLive;
+        handler.removeCallbacks(apontamentoPorPrazo);
+        handler.postDelayed(apontamentoPorPrazo, 10_000);
+    }
+
+    private void despacharApontamento(String motivo) {
+        handler.removeCallbacks(apontamentoPorPrazo);
+        java.util.List<ApontarTela.Ponto> pontos = pendenteApontamento;
+        pendenteApontamento = null;
+        apontamentoEsperaTurnoSeguinte = false;
+        if (pontos == null || pontos.isEmpty()) return;
+        RegistroErros.evento(this, "bolha", "apontamento disparado (" + motivo + ", "
+                + pontos.size() + " ponto(s))");
+        EstadoBolha.apontar(pontos);
     }
 
     /** Ouvinte padrão da captura (mesmo destino com ou sem diálogo). */
@@ -4415,11 +4477,24 @@ public class MainActivity extends Activity {
         atualizarPermissoesUI();
     }
 
-    private void capturarTelaComPermissao(int codigoResultado, Intent dados) {
-        mostrarStatus("Capturando a tela em 5 segundos: abra a tela que você quer que eu veja.");
+    /**
+     * 2.2.2: leitura com o consentimento de TELA INTEIRA. A projeção fica
+     * viva (acompanhamento contínuo, notificação visível) até ele dizer
+     * "para de olhar"; a leitura pedida sai de um quadro novo em 5 s.
+     */
+    private void iniciarLeituraComAcompanhamento(int codigoResultado, Intent dados) {
+        ServicoCaptura.iniciarAcompanhamento(this, codigoResultado, dados, ouvinteContinuo());
+        acompanhamentoAtivo = true;
+        acompanhamentoGuiado = false;
+        sensivelPausadoAtual = false;
+        EstadoBolha.definirAcompanhandoTela(true);
+        RegistroErros.evento(this, "acompanhamento",
+                "consentimento da leitura virou compartilhamento contínuo (até \"para de olhar\")");
+        mostrarStatus("Capturando a tela em 5 segundos: abra a tela que você quer que eu veja. "
+                + "Sigo vendo até você dizer \"para de olhar\".");
         handler.postDelayed(() -> {
             if (destruida) return;
-            ServicoCaptura.capturar(this, codigoResultado, dados, ouvinteCaptura());
+            ServicoCaptura.capturarAgora(ouvinteCaptura());
         }, 5000);
     }
 
@@ -4519,7 +4594,7 @@ public class MainActivity extends Activity {
                                         + " ponto(s) para o personagem apontar");
                     }
                     if (liveAtivo && sessaoLive != null && sessaoLive.conectada()) {
-                        if (temPontos) pendenteApontamento = apontamento.pontos;
+                        if (temPontos) prepararApontamentoLive(apontamento.pontos);
                         avisarLiveLeitura("Leitura da tela", leitura
                                 + (temPontos
                                         ? " (Fale as frases na ordem: o personagem vai andar "
@@ -5383,6 +5458,7 @@ public class MainActivity extends Activity {
     }
 
     private void alternarPausa() {
+        RegistroErros.evento(this, "pausa", "motivo=toque (botão ou toque longo no personagem)");
         EstadoBolha.cancelarApontamento();
         if (liveAtivo) {
             if (pausaConversaLive) {
@@ -6099,6 +6175,7 @@ public class MainActivity extends Activity {
                                     android.media.projection.MediaProjectionConfig
                                             .createConfigForDefaultDisplay())
                             : mpm.createScreenCaptureIntent();
+                    dialogoTelaAberto = true;
                     startActivityForResult(pedidoTela, COD_CAPTURA_TELA);
                 } catch (Exception e) {
                     RegistroErros.registrar(this, "permitir tudo (tela)", e);
@@ -6569,8 +6646,8 @@ public class MainActivity extends Activity {
             }
             ultimaParcialTexto = "";
             String fala = escolherMelhorFala(lista);
-            RegistroErros.evento(MainActivity.this, "escuta", "ouviu: \"" + fala
-                    + "\" [caminho=reserva, estado=" + conversa.estado() + "]");
+            RegistroErros.evento(MainActivity.this, "escuta", "ouviu: " + Privacidade.resumo(fala)
+                    + " [caminho=reserva, estado=" + conversa.estado() + "]");
             runOnUiThread(() -> ultimaFala.setText("Você: \"" + fala + "\""));
             tratarDecisaoConversa(conversa.processarFala(fala,
                     System.currentTimeMillis(), textoFaladoAtual));
@@ -6643,7 +6720,7 @@ public class MainActivity extends Activity {
                     atualizarEstadoUI();
                     String fala = texto == null ? "" : texto.trim();
                     RegistroErros.evento(MainActivity.this, "escuta",
-                            "apertar-para-falar (Vosk): final=\"" + fala + "\" houveVoz="
+                            "apertar-para-falar (Vosk): final=" + Privacidade.resumo(fala) + " houveVoz="
                                     + houveVoz + " pico=" + String.format(java.util.Locale.ROOT,
                                     "%.3f", pico) + " fonte=" + fonte);
                     if (!fala.isEmpty()) {
@@ -6667,7 +6744,7 @@ public class MainActivity extends Activity {
                 esconderParcial();
                 String fala = texto == null ? "" : texto.trim();
                 RegistroErros.evento(MainActivity.this, "escuta",
-                        "escuta local: final=\"" + fala + "\" houveVoz=" + houveVoz
+                        "escuta local: final=" + Privacidade.resumo(fala) + " houveVoz=" + houveVoz
                                 + " pico=" + String.format(java.util.Locale.ROOT, "%.3f", pico)
                                 + " fonte=" + fonte + " [caminho=reserva-vosk]");
                 if (fala.isEmpty()) {
@@ -6917,8 +6994,8 @@ public class MainActivity extends Activity {
             Intencao.Tipo escolha = Intencao.escolhaDaResposta(texto, oferecidas);
             if (escolha != null) {
                 aprendizadoSessao.registrar(falaOriginal, escolha);
-                RegistroErros.evento(this, "intencao", "aprendeu na sessão: \"" + falaOriginal
-                        + "\" -> " + escolha);
+                RegistroErros.evento(this, "intencao", "aprendeu na sessão: "
+                        + Privacidade.resumo(falaOriginal) + " -> " + escolha);
                 executarIntencaoEscolhida(escolha);
                 return;
             }
@@ -7176,15 +7253,16 @@ public class MainActivity extends Activity {
         if (r == TextToSpeech.ERROR) aposFalar(); // não trava o ciclo de conversa
         // Boca do personagem: envelope estimado do texto, com pausas
         // nas vírgulas e pontos (a voz do celular não expõe amplitude).
-        else iniciarBocaEnvelope(PersonagemFlutuante.envelopeTexto(textoFala, 50), geracao);
+        else iniciarBocaEnvelope(PersonagemFlutuante.envelopeTexto(textoFala, 50), 50, geracao);
     }
 
     /**
      * Alimenta a boca do personagem (flutuante e da tela principal)
-     * com o envelope de amplitude da fala, janela a janela de 50 ms.
-     * Na Live a amplitude vem direto do PCM (aoNivelSaida).
+     * com o envelope de amplitude da fala, janela a janela
+     * ({@code janelaMs}: 40 ms no PCM, 50 ms no texto estimado).
+     * Na Live a amplitude vem direto do que está tocando (aoNivelSaida).
      */
-    private void iniciarBocaEnvelope(double[] envelope, int geracao) {
+    private void iniciarBocaEnvelope(double[] envelope, int janelaMs, int geracao) {
         pararBoca();
         if (envelope == null || envelope.length == 0) return;
         final int minhaGeracao = ++bocaGeracao;
@@ -7192,13 +7270,13 @@ public class MainActivity extends Activity {
         bocaLoop = new Runnable() {
             @Override public void run() {
                 if (minhaGeracao != bocaGeracao || geracao != geracaoFala || destruida) return;
-                int indice = (int) ((System.currentTimeMillis() - inicio) / 50);
+                int indice = (int) ((System.currentTimeMillis() - inicio) / janelaMs);
                 if (indice >= envelope.length) {
                     EstadoBolha.definirAmplitudeFala(0);
                     return;
                 }
                 EstadoBolha.definirAmplitudeFala(envelope[indice]);
-                handler.postDelayed(this, 50);
+                handler.postDelayed(this, janelaMs);
             }
         };
         handler.post(bocaLoop);
@@ -7457,7 +7535,9 @@ public class MainActivity extends Activity {
             trilha.write(amplificado, 0, amplificado.length);
             trilha.play();
             // Boca do personagem: envelope real do PCM tocado (2.1.8).
-            iniciarBocaEnvelope(PersonagemFlutuante.envelopePcm(amplificado, audio.taxa, 50), geracao);
+            // 2.2.2: medido ANTES do ganho (a boca não muda com o volume
+            // escolhido) e em janelas de 40 ms, como a Live.
+            iniciarBocaEnvelope(PersonagemFlutuante.envelopePcm(audio.pcm, audio.taxa, 40), 40, geracao);
             long duracaoMs = (long) audio.pcm.length * 1000L / (audio.taxa * 2L) + 250;
             handler.postDelayed(() -> {
                 if (geracao == geracaoFala) {
@@ -8085,12 +8165,20 @@ public class MainActivity extends Activity {
         // flutuante aparece na outra tela com o pulo de entrada
         // (estalo + pulo + pouso). Com o app na frente ele nunca
         // aparece: fica só o personagem da tela principal.
-        EstadoBolha.definirAppEmPrimeiroPlano(false);
-        if (jarvisLigadoPeloUsuario && bolinhaHabilitada()
-                && ServicoBolha.permissaoConcedida(this)) {
-            EstadoBolha.definirPuloEntradaPendente(true);
+        if (dialogoTelaAberto) {
+            // 2.2.2 (regressão 9): o diálogo de compartilhar a tela do
+            // Android cobre o Mix e dispara o onPause — não é saída do
+            // app. O personagem flutuante NÃO aparece por cima do diálogo.
+            RegistroErros.evento(this, "bolha",
+                    "onPause pelo diálogo de tela do Android: personagem flutuante não aparece");
+        } else {
+            EstadoBolha.definirAppEmPrimeiroPlano(false);
+            if (jarvisLigadoPeloUsuario && bolinhaHabilitada()
+                    && ServicoBolha.permissaoConcedida(this)) {
+                EstadoBolha.definirPuloEntradaPendente(true);
+            }
+            EstadoBolha.solicitarSincroniaBolha();
         }
-        EstadoBolha.solicitarSincroniaBolha();
         pararAnimacaoTela();
         if (jarvisLigadoPeloUsuario) {
             // Mix ligado: microfone e sessão continuam fora da tela —

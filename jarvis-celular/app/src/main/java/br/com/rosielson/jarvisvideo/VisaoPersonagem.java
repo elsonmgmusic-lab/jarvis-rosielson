@@ -47,6 +47,10 @@ public final class VisaoPersonagem {
 
     public static Map<PersonagemFlutuante.Boca, Bitmap> spritesBocaParaPose(
             android.content.res.AssetManager assets, PersonagemFlutuante.Pose pose) {
+        if (!PersonagemFlutuante.BOCA_POR_SPRITES) {
+            // 2.2.2: sprites desligados — nem carrega (sem gastar memória).
+            return new EnumMap<>(PersonagemFlutuante.Boca.class);
+        }
         if (pose == null || pose == PersonagemFlutuante.Pose.BASE
                 || pose == PersonagemFlutuante.Pose.APONTAR
                 || pose == PersonagemFlutuante.Pose.EXPLICAR
@@ -131,6 +135,7 @@ public final class VisaoPersonagem {
         }
 
         private Bitmap spriteAtual() {
+            if (!PersonagemFlutuante.BOCA_POR_SPRITES) return null; // 2.2.2: boca desenhada
             if (assetsBoca != null
                     && (pose == PersonagemFlutuante.Pose.ALONGAR
                             || pose == PersonagemFlutuante.Pose.AGACHAR)) {

@@ -521,9 +521,13 @@ public class Conversa {
     /**
      * Comando EXPLÍCITO de pausa de conversa dirigido ao Mix (2.2.1):
      * "pausa"/"pausar" como ordem, "fica quieto/quieta", "fica em
-     * silêncio", "fica calado/calada" — chamando o nome ou dentro da
-     * conversa em andamento. É a ÚNICA forma falada de pausar a
-     * conversa (além de toque longo/botões).
+     * silêncio", "fica calado/calada". É a ÚNICA forma falada de pausar
+     * a conversa (além de toque longo/botões).
+     *
+     * 2.2.2: exige o NOME ("Mix, pausa", "Mix, fica quieto"). Só a
+     * janela de conversa aberta não basta mais: no teste da 2.2.1 um
+     * "fica quieto" dito a outra pessoa (ou na TV) pausava o Mix. O
+     * parâmetro {@code janelaAberta} fica só por compatibilidade.
      *
      * NÃO pausam: "tô falando com outra pessoa", "espera", "segura
      * aí", "não é com você", "deixa eu falar aqui", conversa ambiente,
@@ -535,7 +539,7 @@ public class Conversa {
     public static boolean querPausarExplicito(String f, String[] tokens,
                                               boolean chamouNome, boolean janelaAberta) {
         if (f == null || tokens == null) return false;
-        if (!chamouNome && !janelaAberta) return false;
+        if (!chamouNome) return false;
         boolean ficaQuieto = f.contains("fica quieto") || f.contains("fica quieta")
                 || f.contains("fica em silencio") || f.contains("fica calado")
                 || f.contains("fica calada") || f.contains("fica em silencio ai");
@@ -546,6 +550,19 @@ public class Conversa {
         // uma palavra de espera na frente: o comando manda, não pausa.
         if (temVerboComando(tokens)) return false;
         return true;
+    }
+
+    /**
+     * Qual ordem de pausa a frase tem (para o registro dizer o MOTIVO da
+     * pausa sem gravar o que foi falado). Vazio = nenhuma.
+     */
+    public static String gatilhoPausa(String f, String[] tokens) {
+        if (f == null || tokens == null) return "";
+        if (f.contains("fica quieto") || f.contains("fica quieta")) return "fica quieto";
+        if (f.contains("fica em silencio")) return "fica em silencio";
+        if (f.contains("fica calado") || f.contains("fica calada")) return "fica calado";
+        if (temAlgum(tokens, "pausa", "pausar")) return "pausa";
+        return "";
     }
 
     /**

@@ -325,18 +325,77 @@ public final class EstadoBolha {
 
     private static volatile ExecutorApontamento executorApontamento;
 
+    /**
+     * 2.2.2: pontos que chegaram sem o serviço do personagem de pé
+     * ficam guardados por um tempo (antes eram jogados fora — "o
+     * apontar some"). Quando o executor se registra, eles saem.
+     */
+    public static final long VALIDADE_PENDENTE_MS = 8000;
+    private static java.util.List<ApontarTela.Ponto> apontamentoPendente;
+    private static long apontamentoPendenteEmMs = 0;
+
     public static void definirExecutorApontamento(ExecutorApontamento executor) {
         executorApontamento = executor;
+        if (executor == null) return;
+        java.util.List<ApontarTela.Ponto> pendente = tirarPendente(System.currentTimeMillis());
+        if (pendente != null) executor.apontar(pendente);
     }
 
     public static void apontar(java.util.List<ApontarTela.Ponto> pontos) {
+        if (pontos == null || pontos.isEmpty()) return;
         ExecutorApontamento e = executorApontamento;
-        if (e != null && pontos != null && !pontos.isEmpty()) e.apontar(pontos);
+        if (e != null) {
+            e.apontar(pontos);
+            return;
+        }
+        synchronized (EstadoBolha.class) {
+            apontamentoPendente = pontos;
+            apontamentoPendenteEmMs = System.currentTimeMillis();
+        }
+    }
+
+    /** Pontos guardados ainda válidos (e limpa a guarda). Null = nenhum. */
+    public static synchronized java.util.List<ApontarTela.Ponto> tirarPendente(long agoraMs) {
+        java.util.List<ApontarTela.Ponto> p = apontamentoPendente;
+        long em = apontamentoPendenteEmMs;
+        apontamentoPendente = null;
+        apontamentoPendenteEmMs = 0;
+        if (p == null || agoraMs - em > VALIDADE_PENDENTE_MS) return null;
+        return p;
     }
 
     public static void cancelarApontamento() {
+        synchronized (EstadoBolha.class) {
+            apontamentoPendente = null;
+            apontamentoPendenteEmMs = 0;
+        }
         ExecutorApontamento e = executorApontamento;
         if (e != null) e.cancelar();
+    }
+
+    /**
+     * Ponte da captura (2.2.2): na hora do quadro de uma pergunta, o
+     * personagem some por um instante (a foto sai sem ele cobrindo a
+     * tela e a mudança gera um quadro novo) e volta logo depois.
+     */
+    public interface OcultadorCaptura {
+        /** Esconde o personagem; ele volta sozinho em {@code prazoMs} no máximo. */
+        void ocultar(long prazoMs);
+        void mostrar();
+    }
+
+    private static volatile OcultadorCaptura ocultadorCaptura;
+
+    public static void definirOcultadorCaptura(OcultadorCaptura o) { ocultadorCaptura = o; }
+
+    public static void ocultarParaCaptura(long prazoMs) {
+        OcultadorCaptura o = ocultadorCaptura;
+        if (o != null) o.ocultar(prazoMs);
+    }
+
+    public static void mostrarAposCaptura() {
+        OcultadorCaptura o = ocultadorCaptura;
+        if (o != null) o.mostrar();
     }
 
     /** Gesto especial temporário (positivo/comemoração) com validade. */

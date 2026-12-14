@@ -212,8 +212,24 @@ public final class SaidaVoz {
             SEGURAR,
             /** Perda definitiva: parar a fala atual e soltar o foco. */
             PARAR,
+            /**
+             * 2.2.2 — perda definitiva DURANTE a fala (outro app pediu
+             * foco de mídia, ex.: vídeo dos Stories): a fala NÃO é
+             * jogada fora (era o "mute" no meio da frase do teste da
+             * 2.2.1). Continua abafada (duck) e o foco é pedido de novo.
+             */
+            REPEDIR,
             IGNORAR
         }
+
+        /** Fala segurada por perda transitória: prazo máximo antes de descartar. */
+        public static final long PRAZO_SEGURAR_MS = 6000;
+        /** Intervalo mínimo entre dois pedidos de foco seguidos (não brigar com o outro app). */
+        public static final long INTERVALO_REPEDIR_MS = 2000;
+        /** Turno completo e fila vazia: solta o foco depois deste respiro. */
+        public static final long SOLTAR_APOS_TURNO_MS = 300;
+        /** Sem turno completo: só solta o foco depois deste silêncio do modelo. */
+        public static final long SOLTAR_SEM_TURNO_MS = 1500;
 
         // Códigos de mudança de foco (valores da API do Android).
         public static final int FOCO_GANHO = 1;
@@ -229,7 +245,7 @@ public final class SaidaVoz {
                     return mixFalando ? Acao.DUCK : Acao.IGNORAR;
                 case FOCO_PERDA_TRANSITORIA:
                     return mixFalando ? Acao.SEGURAR : Acao.IGNORAR;
-                case FOCO_PERDA: return Acao.PARAR;
+                case FOCO_PERDA: return mixFalando ? Acao.REPEDIR : Acao.PARAR;
                 default: return Acao.IGNORAR;
             }
         }
@@ -237,7 +253,8 @@ public final class SaidaVoz {
         /** Fator de ganho efetivo da voz para cada ação de foco. */
         public static double fatorPara(Acao acao) {
             switch (acao) {
-                case DUCK: return FATOR_DUCK;
+                case DUCK:
+                case REPEDIR: return FATOR_DUCK;
                 case SEGURAR:
                 case PARAR: return 0.0;
                 default: return 1.0;
@@ -257,6 +274,174 @@ public final class SaidaVoz {
         public static boolean deveSoltarFoco(boolean mixFalando, boolean focoPedido) {
             return !mixFalando && focoPedido;
         }
+
+        /**
+         * 2.2.2 — o foco vale para o TURNO inteiro do modelo, não para
+         * cada pedaço de áudio. Até a 2.2.1 ele era solto a cada respiro
+         * de ~250 ms entre dois pedaços que chegavam da rede: o outro
+         * app voltava ao volume cheio e abaixava de novo, e a voz do Mix
+         * "travava" no meio da frase. Agora só solta com a fila vazia e
+         * o áudio já tocado, e: turno completo + 300 ms, ou 1,5 s sem
+         * nenhum áudio novo (rede parada ou servidor que não fechou).
+         */
+        public static boolean deveSoltarFocoTurno(boolean filaVazia, boolean turnoCompleto,
+                                                  long msDesdeUltimoAudio) {
+            if (!filaVazia || msDesdeUltimoAudio < 0) return false;
+            if (turnoCompleto && msDesdeUltimoAudio >= SOLTAR_APOS_TURNO_MS) return true;
+            return msDesdeUltimoAudio >= SOLTAR_SEM_TURNO_MS;
+        }
+
+        /** Pode pedir o foco de novo agora? (no máximo uma vez a cada 2 s) */
+        public static boolean pedirFocoDeNovo(long agoraMs, long ultimoPedidoMs) {
+            return ultimoPedidoMs <= 0 || agoraMs - ultimoPedidoMs >= INTERVALO_REPEDIR_MS;
+        }
+
+        /** A fala está segurada há tempo demais? Então descarta (e registra). */
+        public static boolean segurarEsgotado(long seguradoDesdeMs, long agoraMs) {
+            return seguradoDesdeMs > 0 && agoraMs - seguradoDesdeMs >= PRAZO_SEGURAR_MS;
+        }
+    }
+
+    // ---------- colchão de áudio e nível sincronizado (2.2.2) ----------
+
+    /**
+     * Colchão (pré-buffer) da voz do Live.
+     *
+     * Na 2.2.1 o primeiro pedaço que chegava da rede já ia para o
+     * alto-falante com um buffer de ~100 ms: qualquer atraso de rede
+     * entre dois pedaços esvaziava o alto-falante — o "breve mute /
+     * travamento" no meio da frase. Agora o começo do turno espera
+     * juntar ~300 ms de áudio (e, depois de uma seca no meio do turno,
+     * ~200 ms) antes de voltar a tocar. Se o servidor já fechou o turno
+     * ou o áudio parou de chegar, toca o que tem, sem esperar mais.
+     */
+    public static final class Colchao {
+        /** 24 kHz, 16 bits, mono: 48 bytes por milissegundo. */
+        public static final int BYTES_POR_MS = 48;
+        public static final long INICIO_MS = 300;
+        public static final long APOS_SECA_MS = 200;
+        /** Alto-falante sem áudio por mais que isto = houve seca. */
+        public static final long SECA_MS = 120;
+        /** Nunca espera mais que isto por um colchão (o áudio pode ter acabado). */
+        public static final long ESPERA_MAX_MS = 450;
+
+        private boolean primeiroDoTurno = true;
+        private boolean houveSeca = false;
+        private long esperandoDesdeMs = -1;
+
+        /** Turno novo do modelo (ou interrupção): o próximo começo pede colchão cheio. */
+        public synchronized void novoTurno() {
+            primeiroDoTurno = true;
+            houveSeca = false;
+            esperandoDesdeMs = -1;
+        }
+
+        /** O alto-falante ficou sem áudio: a próxima retomada pede colchão. */
+        public synchronized void secou() {
+            if (!primeiroDoTurno) houveSeca = true;
+        }
+
+        /** Está esperando colchão? (só no início do turno ou após uma seca) */
+        public synchronized boolean esperando() {
+            return primeiroDoTurno || houveSeca;
+        }
+
+        /**
+         * Pode começar a tocar? {@code bytesNaFila} é o que já chegou
+         * e ainda não foi tocado. {@code turnoCompleto}: o servidor já
+         * mandou tudo — não adianta esperar mais.
+         */
+        public synchronized boolean podeTocar(int bytesNaFila, boolean turnoCompleto, long agoraMs) {
+            if (!esperando()) return true;
+            if (bytesNaFila <= 0) return false;
+            if (esperandoDesdeMs < 0) esperandoDesdeMs = agoraMs;
+            long alvo = (primeiroDoTurno ? INICIO_MS : APOS_SECA_MS) * BYTES_POR_MS;
+            boolean pode = bytesNaFila >= alvo || turnoCompleto
+                    || agoraMs - esperandoDesdeMs >= ESPERA_MAX_MS;
+            if (pode) {
+                primeiroDoTurno = false;
+                houveSeca = false;
+                esperandoDesdeMs = -1;
+            }
+            return pode;
+        }
+    }
+
+    /**
+     * Nível da voz que está TOCANDO agora (2.2.2).
+     *
+     * O alto-falante tem um buffer: o pedaço escrito agora só sai pela
+     * caixa uns 200 ms depois. Na 2.2.1 a boca e a referência do eco
+     * usavam o nível do pedaço ESCRITO — adiantado em relação ao som:
+     * a boca mexia antes da voz e o detector de interrupção comparava
+     * o eco com o nível errado. Aqui cada pedaço escrito é guardado com
+     * o quadro em que termina; a posição da cabeça de reprodução diz
+     * qual pedaço está soando agora.
+     */
+    public static final class NivelTocando {
+        private final java.util.ArrayDeque<long[]> trechos = new java.util.ArrayDeque<>();
+        private long quadrosEscritos = 0;
+
+        /**
+         * Escreveu {@code quadros} quadros: {@code nivelBoca} (antes do
+         * ganho, para a boca) e {@code nivelEco} (depois do ganho, o que
+         * sai pela caixa: referência do detector de interrupção).
+         */
+        public synchronized void escreveu(int quadros, double nivelBoca, double nivelEco) {
+            if (quadros <= 0) return;
+            quadrosEscritos += quadros;
+            trechos.addLast(new long[]{quadrosEscritos,
+                    Math.round(nivelBoca * 1000.0), Math.round(nivelEco * 1000.0)});
+            while (trechos.size() > 400) trechos.pollFirst();
+        }
+
+        private long[] atual(long cabeca) {
+            while (!trechos.isEmpty() && trechos.peekFirst()[0] <= cabeca) trechos.pollFirst();
+            return trechos.peekFirst();
+        }
+
+        /** Nível (para a boca) do pedaço soando nesta posição; 0 se já tocou tudo. */
+        public synchronized double nivelEm(long cabeca) {
+            long[] t = atual(cabeca);
+            return t == null ? 0 : t[1] / 1000.0;
+        }
+
+        /** Nível (pós-ganho, referência do eco) do pedaço soando nesta posição. */
+        public synchronized double nivelEcoEm(long cabeca) {
+            long[] t = atual(cabeca);
+            return t == null ? 0 : t[2] / 1000.0;
+        }
+
+        /** Tudo o que foi escrito já tocou? */
+        public synchronized boolean tocouTudo(long cabeca) {
+            return cabeca >= quadrosEscritos;
+        }
+
+        /** Quantos quadros ainda faltam tocar. */
+        public synchronized long faltaTocar(long cabeca) {
+            return Math.max(0, quadrosEscritos - cabeca);
+        }
+
+        /** flush/stop do alto-falante zeram a posição: zera junto. */
+        public synchronized void reiniciar() {
+            trechos.clear();
+            quadrosEscritos = 0;
+        }
+    }
+
+    /** Nível da voz ANTES do ganho (para a boca: não muda com o volume). RMS x 3,2. */
+    public static double nivelBoca(byte[] pcm) {
+        if (pcm == null || pcm.length < 2) return 0;
+        double soma = 0;
+        int n = 0;
+        for (int i = 0; i + 1 < pcm.length; i += 2) {
+            int amostra = (pcm[i] & 0xFF) | (pcm[i + 1] << 8);
+            double v = amostra / 32768.0;
+            soma += v * v;
+            n++;
+        }
+        double rms = n == 0 ? 0 : Math.sqrt(soma / n);
+        return Math.min(1.0, rms * 3.2);
     }
 
     // ---------- fila única de fala ----------

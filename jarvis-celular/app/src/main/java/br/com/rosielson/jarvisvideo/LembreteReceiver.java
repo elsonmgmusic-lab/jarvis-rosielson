@@ -38,7 +38,7 @@ public class LembreteReceiver extends BroadcastReceiver {
                 .putLong("lembrete_disparado_ms", System.currentTimeMillis())
                 .apply();
 
-        RegistroErros.evento(ctx, "lembrete", "disparou: " + texto);
+        RegistroErros.evento(ctx, "lembrete", "disparou: " + Privacidade.resumo(texto));
 
         try {
             NotificationManager gerente =

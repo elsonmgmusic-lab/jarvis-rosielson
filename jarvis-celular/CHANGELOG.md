@@ -7,6 +7,70 @@ aqui, em linguagem simples. O formato segue o
 são de 13/12/2026, construídas a partir dos testes reais do Rosielson no
 POCO M8 5G — cada versão corrige o que o teste anterior mostrou.
 
+## [2.2.2] — 2026-12-14
+
+Correção feita pelo Claude Code a partir do teste real da 2.2.1 (Etapa 2
+da revisão, aprovada pelo Rosielson em 14/12/2026). Compila e passa nos
+835 testes de lógica. **Ainda não foi testada no POCO M8 5G.**
+
+### Corrigido
+- **Toque no personagem não pausa mais:** toque rápido ou arrastar nunca
+  pausa nem desliga a conversa. Só o toque longo (segurar uns 0,6 s
+  parado) pausa ou retoma. Era o achado mais grave da Etapa 1.
+- **Flutuante responde sem precisar "acordar":** a vigia de turno só
+  abre turno quando chega transcrição da fala dele (barulho sozinho não
+  conta) e percebe o fim da fala mais cedo. Para forçar a resposta usa
+  o comando certo do protocolo (`audioStreamEnd` + 0,9 s de silêncio);
+  o `activityEnd` de antes era recusado pelo servidor. Se precisar
+  reconectar, reconecta em silêncio e reenvia a última fala dele — sem
+  dizer "voltei".
+- **Interrupção sem corte falso por eco:** quando o detector desconfia
+  que ouviu a própria voz, primeiro abaixa a voz do Mix. Só corta se a
+  voz do Rosielson continuar por 0,45 s. Se não continuar em 0,9 s, o
+  volume volta e o detector aprende com o alarme falso. O ganho do
+  microfone não aprende enquanto o Mix fala.
+- **Áudio sem mute nem travada ao trocar de aplicativo:** perder o foco
+  de áudio no meio da fala só abaixa a voz e pede o foco de novo (antes
+  parava). A saída tem buffer maior (200 ms) e uma pré-carga curta para
+  não "secar". O fim da fala é medido pelo que tocou de verdade.
+- **Boca no ritmo da voz:** a boca segue o som que está tocando naquele
+  instante (não o que entrou na fila), abre mais (até 55% da altura) e
+  usa o desenho suave. Os desenhos de boca por imagem ficam desligados
+  até novos desenhos serem aprovados.
+- **Tela inteira uma vez só:** consentir a tela inteira já liga o
+  acompanhamento contínuo até ele dizer "para de olhar". A sessão de
+  captura reinicia direito quando o serviço é reaproveitado e usa o
+  tamanho real da tela.
+- **Detalhe pequeno na tela (ex.: símbolo do Vasco nos Stories):** ao
+  perguntar, o personagem some por um instante, o Mix pega uma imagem
+  nova (não a de segundos atrás) e manda em 1280 px, com mais
+  qualidade.
+- **Apontar não some:** se a janela do personagem ainda não estiver
+  pronta, o apontamento espera até 8 s em vez de se perder. O marcador
+  é corrigido para o ponto exato da tela, os pontos saem quando ele
+  começa a falar a resposta certa e um arrasto de leve não cancela.
+- **Personagem não aparece nem pula** enquanto a janela de permissão
+  da tela está aberta.
+
+### Mudado
+- **Pausa por voz exige o nome:** "Mix, pausa", "Mix, fica quieto".
+  "Pausa" sozinho não pausa mais. Se o modelo tentar pausar sem a ordem,
+  ele é avisado para não dizer que vai ficar quieto.
+- **Privacidade no registro de erros:** o registro não guarda mais as
+  frases ditas, só o tamanho (ex.: "[6 palavras, 26 caracteres]").
+- **Idioma:** a instrução "fale e entenda sempre em português do Brasil"
+  entra também no setup mínimo da Live.
+- **Textos honestos da notificação:** "Microfone aberto enquanto o Mix
+  estiver ligado" e "Aviso enquanto o Mix vê ou lê a sua tela".
+- Versão 2.2.2 (versionCode 20) no `build-apk.sh` e no aplicativo.
+
+### Riscos conhecidos (conferir no POCO)
+- A pré-carga da voz soma até uns 0,3 s antes da primeira palavra.
+- Na dúvida entre eco e voz dele, a interrupção pode levar até uns
+  0,45 s a mais.
+- O acompanhamento contínuo gasta mais bateria e mantém o aviso de
+  gravação de tela do Android ligado até "para de olhar".
+
 ## [2.2.1] — 2026-12-14
 
 ### Corrigido

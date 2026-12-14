@@ -38,6 +38,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *    quadro, converte para JPEG e entrega ao ouvinte. Depois libera tudo
  *    e se encerra — não fica capturando em segundo plano.
  *
+ * 2.2.2: quando ele concede a TELA INTEIRA para uma leitura, a
+ * MainActivity liga o acompanhamento contínuo com esse consentimento
+ * (até ele dizer "para de olhar"; a notificação fica visível o tempo
+ * todo). A pergunta sobre a tela pega um quadro NOVO: o personagem
+ * flutuante some por um instante (a foto sai sem ele cobrindo nada e a
+ * própria mudança gera o quadro), e o quadro vai em 1280 px, qualidade 80.
+ *
  * Os retornos do ouvinte chegam na thread principal.
  */
 public class ServicoCaptura extends Service {
@@ -102,6 +109,15 @@ public class ServicoCaptura extends Service {
     private final AtomicBoolean entregue = new AtomicBoolean(false);
     private final AtomicBoolean liberado = new AtomicBoolean(false);
 
+    /** Pergunta sobre a tela: quadros antes disto ainda podem ter o personagem. */
+    private static final long ESPERA_OCULTAR_MS = 150;
+    /** Sem quadro novo até aqui (tela parada): usa o último quadro que chegou. */
+    private static final long PRAZO_QUADRO_NOVO_MS = 1200;
+    /** Último quadro que chegou fora da amostragem (sem cópia: só o buffer do sistema). */
+    private final Object travaRetida = new Object();
+    private Image imagemRetida;
+    private long retidaEmMs = 0;
+
     private Ouvinte ouvinte;
     private MediaProjection projecao;
     private VirtualDisplay telaVirtual;
@@ -130,6 +146,7 @@ public class ServicoCaptura extends Service {
                 telaVirtual = null;
             }
             if (leitorImagem != null) {
+                soltarRetida();
                 try { leitorImagem.close(); } catch (Throwable ignored) {}
                 leitorImagem = null;
             }
@@ -203,8 +220,20 @@ public class ServicoCaptura extends Service {
             if (imagem == null) return;
             long agora = System.currentTimeMillis();
             boolean pedidoAtual = pedidoQuadroAtual != null;
+            if (pedidoAtual && agora - pedidoQuadroAtualMs < ESPERA_OCULTAR_MS) {
+                // 2.2.2: o personagem ainda pode estar na tela. Guarda
+                // este quadro (pode ser o último) e espera o próximo.
+                reter(imagem, agora);
+                imagem = null;
+                return;
+            }
             if (!pedidoAtual && agora - ultimaAmostraMs < AcompanhamentoTela.INTERVALO_AMOSTRA_MS) {
-                return; // amostra cedo demais: fecha e espera a próxima
+                // Amostra cedo demais. 2.2.2: em vez de jogar fora, guarda
+                // o quadro (sem copiar): se a tela parar aqui, a próxima
+                // pergunta usa ESTE quadro, não um de 2,5 s atrás.
+                reter(imagem, agora);
+                imagem = null;
+                return;
             }
             if (quadroPreto(imagem)) {
                 if (pedidoAtual && agora - pedidoQuadroAtualMs > 4000) {
@@ -212,13 +241,14 @@ public class ServicoCaptura extends Service {
                 }
                 return; // transição: espera o próximo quadro
             }
+            soltarRetida(); // este quadro é mais novo que o guardado
             ultimaAmostraMs = agora;
             Bitmap bitmap = bitmapDeImagem(imagem);
             if (bitmap == null) return;
             try {
                 guardarQuadroCache(bitmap);
                 if (pedidoAtual) {
-                    entregarQuadroAtual(jpegDeBitmap(bitmap));
+                    entregarQuadroAtual(jpegDeBitmap(bitmap, true));
                     return;
                 }
                 int[] assinatura = assinaturaDeBitmap(bitmap);
@@ -265,10 +295,60 @@ public class ServicoCaptura extends Service {
         }
     }
 
+    /** Guarda um quadro que chegou fora da amostragem (fecha o anterior). */
+    private void reter(Image imagem, long agoraMs) {
+        synchronized (travaRetida) {
+            if (imagemRetida != null) {
+                try { imagemRetida.close(); } catch (Throwable ignored) {}
+            }
+            imagemRetida = imagem;
+            retidaEmMs = agoraMs;
+        }
+    }
+
+    /** Solta o quadro guardado (antes de fechar/recriar o leitor). */
+    private void soltarRetida() {
+        synchronized (travaRetida) {
+            if (imagemRetida != null) {
+                try { imagemRetida.close(); } catch (Throwable ignored) {}
+            }
+            imagemRetida = null;
+            retidaEmMs = 0;
+        }
+    }
+
+    /**
+     * JPEG do quadro mais novo que existe: o guardado (se chegou depois
+     * de {@code desdeMs}) ou, com {@code aceitarAntigo}, o guardado de
+     * qualquer hora e, sem ele, o cache. Null = nada recente.
+     */
+    private byte[] jpegMaisNovo(long desdeMs, boolean aceitarAntigo) {
+        Bitmap bitmap = null;
+        synchronized (travaRetida) {
+            if (imagemRetida != null && (aceitarAntigo || retidaEmMs >= desdeMs)) {
+                try {
+                    if (!quadroPreto(imagemRetida)) bitmap = bitmapDeImagem(imagemRetida);
+                } catch (Throwable ignored) {}
+                try { imagemRetida.close(); } catch (Throwable ignored) {}
+                imagemRetida = null;
+                retidaEmMs = 0;
+            }
+        }
+        if (bitmap != null) {
+            try {
+                guardarQuadroCache(bitmap);
+                return jpegDeBitmap(bitmap, true);
+            } finally {
+                bitmap.recycle();
+            }
+        }
+        return aceitarAntigo ? jpegDoCache() : null;
+    }
+
     /** Guarda uma cópia reduzida do quadro atual (só memória). */
     private void guardarQuadroCache(Bitmap bitmap) {
         try {
-            int maximo = 960;
+            int maximo = LARGURA_MAXIMA; // 2.2.2: 1280 (antes 960): a pergunta lê detalhes
             Bitmap copia = bitmap.getWidth() > maximo
                     ? Bitmap.createScaledBitmap(bitmap, maximo,
                             Math.max(1, Math.round(bitmap.getHeight()
@@ -285,14 +365,20 @@ public class ServicoCaptura extends Service {
     private byte[] jpegDoCache() {
         Bitmap cache = ultimoQuadroCache;
         if (cache == null || cache.isRecycled()) return null;
-        return jpegDeBitmap(cache);
+        return jpegDeBitmap(cache, true);
     }
 
     /** Entrega o quadro pedido "agora" (pergunta sobre a tela atual). */
     private void entregarQuadroAtual(byte[] jpeg) {
         Ouvinte destino = pedidoQuadroAtual;
         pedidoQuadroAtual = null;
+        EstadoBolha.mostrarAposCaptura(); // o personagem volta na hora
         if (destino == null) return;
+        if (jpeg != null) {
+            RegistroErros.evento(this, "captura", "quadro novo da pergunta entregue ("
+                    + jpeg.length + " bytes, "
+                    + (System.currentTimeMillis() - pedidoQuadroAtualMs) + "ms)");
+        }
         principal.post(() -> {
             if (jpeg != null) destino.aoCapturar(jpeg);
             else destino.aoFalhar("a tela não respondeu a tempo",
@@ -341,9 +427,19 @@ public class ServicoCaptura extends Service {
         return bitmap;
     }
 
-    /** JPEG do quadro para a análise (máx. 960 px no contínuo, 1280 no avulso). */
+    /** JPEG do quadro: mudança de contexto no contínuo = 960 px; pergunta/avulso = 1280 px. */
     private byte[] jpegDeBitmap(Bitmap bitmap) {
-        int maximo = modoContinuo ? 960 : LARGURA_MAXIMA;
+        return jpegDeBitmap(bitmap, !modoContinuo);
+    }
+
+    /**
+     * @param paraPergunta 2.2.2: quadro de uma PERGUNTA (lê, explica,
+     *                     copia) vai em 1280 px e qualidade 80 — o 960/70
+     *                     do contexto contínuo perdia detalhes pequenos
+     *                     (o símbolo do Vasco nos Stories).
+     */
+    private byte[] jpegDeBitmap(Bitmap bitmap, boolean paraPergunta) {
+        int maximo = paraPergunta ? LARGURA_MAXIMA : 960;
         Bitmap finalBitmap = bitmap;
         if (finalBitmap.getWidth() > maximo) {
             int novaAltura = Math.max(1, Math.round(
@@ -352,7 +448,7 @@ public class ServicoCaptura extends Service {
         }
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         boolean ok = finalBitmap.compress(Bitmap.CompressFormat.JPEG,
-                modoContinuo ? 70 : QUALIDADE_JPEG, bos);
+                paraPergunta ? QUALIDADE_JPEG : 70, bos);
         if (finalBitmap != bitmap) finalBitmap.recycle();
         return ok ? bos.toByteArray() : null;
     }
@@ -478,6 +574,7 @@ public class ServicoCaptura extends Service {
                             densidadeCaptura > 0 ? densidadeCaptura : 320);
                     telaVirtual.setSurface(novoLeitor.getSurface());
                 }
+                soltarRetida(); // o quadro guardado é do leitor antigo (outro tamanho)
                 ImageReader antigo = leitorImagem;
                 leitorImagem = novoLeitor;
                 larguraCaptura = novaLargura;
@@ -641,23 +738,61 @@ public class ServicoCaptura extends Service {
             }
             return;
         }
+        final long pedidoEm = System.currentTimeMillis();
         instancia.pedidoQuadroAtual = ouvinte;
-        instancia.pedidoQuadroAtualMs = System.currentTimeMillis();
-        // Tela parada não gera quadro novo: responde do cache na
-        // hora, e uma vigia de prazo entrega o cache (ou falha com
-        // código) em vez de esperar para sempre.
+        instancia.pedidoQuadroAtualMs = pedidoEm;
+        // 2.2.2: quadro NOVO, não o cache. Antes a resposta saía na hora
+        // do cache (até 2,5 s velho: ele já tinha trocado de tela). Agora
+        // o personagem some por um instante — a foto sai sem ele e a
+        // própria mudança gera um quadro novo. Tela parada sem
+        // personagem: vale o último quadro que chegou (guardado).
+        boolean personagemNaTela = EstadoBolha.janelaVisivel();
+        long prazo = personagemNaTela ? PRAZO_QUADRO_NOVO_MS : 500;
+        EstadoBolha.ocultarParaCaptura(prazo + 400);
         Handler tratador = instancia.tratadorCaptura;
         if (tratador != null) {
-            tratador.post(() -> {
-                if (instancia.pedidoQuadroAtual != ouvinte) return;
-                byte[] jpeg = instancia.jpegDoCache();
-                if (jpeg != null) instancia.entregarQuadroAtual(jpeg);
-            });
             tratador.postDelayed(() -> {
                 if (instancia.pedidoQuadroAtual != ouvinte) return;
-                instancia.entregarQuadroAtual(instancia.jpegDoCache());
-            }, 2500);
+                // O quadro guardado chegou depois do personagem sumir?
+                byte[] jpeg = instancia.jpegMaisNovo(pedidoEm + 60, false);
+                if (jpeg != null) instancia.entregarQuadroAtual(jpeg);
+            }, 400);
+            tratador.postDelayed(() -> {
+                if (instancia.pedidoQuadroAtual != ouvinte) return;
+                instancia.entregarQuadroAtual(instancia.jpegMaisNovo(pedidoEm, true));
+            }, prazo);
+        } else {
+            EstadoBolha.mostrarAposCaptura();
         }
+    }
+
+    /**
+     * Tamanho REAL da tela (2.2.2), com barras de status e navegação.
+     * O getDisplayMetrics() do serviço desconta barras em alguns
+     * aparelhos: o quadro saía menor/esticado e as coordenadas de
+     * apontar ficavam deslocadas. Devolve {largura, altura, densidade}.
+     */
+    @SuppressWarnings("deprecation")
+    public static int[] tamanhoRealTela(Context ctx) {
+        DisplayMetrics medidas = ctx.getResources().getDisplayMetrics();
+        int largura = medidas.widthPixels;
+        int altura = medidas.heightPixels;
+        int densidade = medidas.densityDpi;
+        try {
+            DisplayManager dm = (DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
+            android.view.Display tela = dm == null ? null
+                    : dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+            if (tela != null) {
+                DisplayMetrics reais = new DisplayMetrics();
+                tela.getRealMetrics(reais);
+                if (reais.widthPixels > 0 && reais.heightPixels > 0) {
+                    largura = reais.widthPixels;
+                    altura = reais.heightPixels;
+                    if (reais.densityDpi > 0) densidade = reais.densityDpi;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return new int[]{Math.max(1, largura), Math.max(1, altura), Math.max(1, densidade)};
     }
 
     @Override
@@ -677,6 +812,27 @@ public class ServicoCaptura extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // 2.2.2: o Android REAPROVEITA a mesma instância do serviço se ele
+        // ainda não foi destruído. As travas "já entregue"/"já liberado"
+        // ficavam ligadas da captura anterior: a captura nova nunca
+        // entregava o quadro (nem liberava a projeção). Zera tudo aqui.
+        if (projecao != null || telaVirtual != null || leitorImagem != null) {
+            RegistroErros.evento(this, "captura",
+                    "serviço reaproveitado com sessão anterior viva: liberando antes da nova");
+            liberado.set(false);
+            liberarRecursos();
+        }
+        entregue.set(false);
+        liberado.set(false);
+        modoAppUnico = false;
+        modoAvisado = false;
+        modoConhecido = false;
+        resizesMenoresSeguidos = 0;
+        assinaturaReferencia = null;
+        mudancasSuavesSeguidas = 0;
+        ultimaAmostraMs = 0;
+        ultimaEntregaAnaliseMs = 0;
+        pedidoQuadroAtual = null;
         ouvinte = ouvintePendente;
         ouvinteContinuo = ouvinteContinuoPendente;
         modoContinuo = ouvinteContinuo != null;
@@ -726,10 +882,10 @@ public class ServicoCaptura extends Service {
             // Android 14 exige o callback registrado antes do VirtualDisplay.
             projecao.registerCallback(retornoProjecao, principal);
 
-            DisplayMetrics medidas = getResources().getDisplayMetrics();
-            larguraTela = Math.max(1, medidas.widthPixels);
-            alturaTela = Math.max(1, medidas.heightPixels);
-            int densidade = Math.max(1, medidas.densityDpi);
+            int[] real = tamanhoRealTela(this);
+            larguraTela = real[0];
+            alturaTela = real[1];
+            int densidade = real[2];
             densidadeCaptura = densidade;
             // Sem resize até aqui, o modo é o do consentimento pedido
             // (tela inteira preselecionada); um resize de app único
@@ -848,6 +1004,8 @@ public class ServicoCaptura extends Service {
 
     private void liberarRecursos() {
         if (!liberado.compareAndSet(false, true)) return;
+        soltarRetida(); // antes de fechar o leitor
+        if (pedidoQuadroAtual != null) EstadoBolha.mostrarAposCaptura();
         if (tratadorCaptura != null && aoEsgotarTempo != null) {
             tratadorCaptura.removeCallbacks(aoEsgotarTempo);
         }
@@ -882,7 +1040,7 @@ public class ServicoCaptura extends Service {
         if (gerente.getNotificationChannel(CANAL) == null) {
             NotificationChannel canal = new NotificationChannel(
                     CANAL, "Leitura de tela", NotificationManager.IMPORTANCE_LOW);
-            canal.setDescription("Aviso discreto enquanto o Mix lê a tela uma única vez");
+            canal.setDescription("Aviso enquanto o Mix vê ou lê a sua tela");
             gerente.createNotificationChannel(canal);
         }
     }

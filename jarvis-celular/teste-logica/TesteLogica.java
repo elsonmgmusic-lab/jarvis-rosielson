@@ -37,6 +37,8 @@ import br.com.rosielson.jarvisvideo.VigiaTurno;
 import br.com.rosielson.jarvisvideo.CapturaLogica;
 import br.com.rosielson.jarvisvideo.AcompanhamentoTela;
 import br.com.rosielson.jarvisvideo.EsperaPersonagem;
+import br.com.rosielson.jarvisvideo.GestoToque;
+import br.com.rosielson.jarvisvideo.Privacidade;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -765,8 +767,12 @@ public class TesteLogica {
                 && setup.contains("\"prefixPaddingMs\":300")
                 && setup.contains("\"silenceDurationMs\":650"),
                 "live 2.2.1: VAD abre rapido e fecha em 650ms (resposta em ~2s)");
-        conferir(LiveProtocolo.montarActivityEnd().equals("{\"realtimeInput\":{\"activityEnd\":{}}}"),
-                "live 2.1.6: activityEnd fecha o turno dele (vigia de turno)");
+        // 2.2.2: o teste antigo dizia que o activityEnd "fecha o turno",
+        // mas ele só vale com a detecção automática DESLIGADA e o setup
+        // completo a liga. A vigia agora fecha com audioStreamEnd.
+        conferir(LiveProtocolo.montarFimAudio().equals("{\"realtimeInput\":{\"audioStreamEnd\":true}}")
+                        && setup.contains("automaticActivityDetection"),
+                "live 2.2.2: com VAD automático, a vigia fecha o turno com audioStreamEnd (não activityEnd)");
         conferir(setup.contains("\"name\":\"que_horas_sao\""), "live 2.1: setup declara que_horas_sao");
         conferir(personaLive.contains("que_horas_sao") && personaLive.contains("falar por cima"),
                 "persona 2.1: horas pela funcao e interrupcao bem-vinda");
@@ -1624,9 +1630,10 @@ public class TesteLogica {
             }
             conferir(pausouIndevido == 0,
                     "pausa 2.2.1: intenção/terceiros/espera nunca pausam (" + pausouIndevido + " indevidas)");
+            // 2.2.2: a pausa por voz exige o nome ("Mix, pausa").
             String[] pausasExplicitas = {
-                    "Mix, pausa", "pausa", "fica quieto", "Mix, fica quieto",
-                    "fica em silêncio", "pausar", "fica quieta"};
+                    "Mix, pausa", "Jarvis, pausa", "Mix, fica quieto", "Mix, fica quieta",
+                    "Mix, fica em silêncio", "Mix, pausar", "Mix, fica calado"};
             int pausou = 0;
             for (String p : pausasExplicitas) {
                 Conversa cc = new Conversa();
@@ -1636,7 +1643,19 @@ public class TesteLogica {
                 if (d.tipo == Conversa.TipoDecisao.PAUSAR_CONVERSA && cc.pausadoConversa()) pausou++;
             }
             conferir(pausou == pausasExplicitas.length,
-                    "pausa 2.2.1: comandos explícitos pausam (" + pausou + "/" + pausasExplicitas.length + ")");
+                    "pausa 2.2.2: comandos explícitos com o nome pausam (" + pausou + "/"
+                            + pausasExplicitas.length + ")");
+            String[] semNome = {"pausa", "fica quieto", "fica em silêncio", "pausar", "fica quieta"};
+            int pausouSemNome = 0;
+            for (String p : semNome) {
+                Conversa cc = new Conversa();
+                cc.definirExigirNome(false);
+                cc.ligar(t);
+                cc.processarFala(p, t + 1000);
+                if (cc.pausadoConversa()) pausouSemNome++;
+            }
+            conferir(pausouSemNome == 0,
+                    "pausa 2.2.2: sem o nome nada pausa (" + pausouSemNome + " indevidas)");
             Conversa cp = new Conversa();
             cp.definirExigirNome(false);
             cp.ligar(t);
@@ -1651,7 +1670,7 @@ public class TesteLogica {
                 Conversa cc = new Conversa();
                 cc.definirExigirNome(false);
                 cc.ligar(t);
-                cc.processarFala("fica quieto", t + 1000);
+                cc.processarFala("Mix, fica quieto", t + 1000);
                 Conversa.Decisao d = cc.processarFala(v, t + 2000);
                 if (d.tipo == Conversa.TipoDecisao.RETOMAR_CONVERSA && !cc.pausadoConversa()) voltou++;
             }
@@ -2313,11 +2332,16 @@ public class TesteLogica {
             vigia.turnoIgnorado();
             conferir(vigia.avaliar(120000) == VigiaTurno.Acao.NADA,
                     "vigia 2.2.1: turno de eco ignorado não força nem reconecta");
-            // ele ainda falando: nunca força no meio da frase
-            vigia.transcricaoUsuario("me conta uma história longa", 130000);
-            vigia.nivelFalaUsuario(true, 140000);
-            conferir(vigia.avaliar(150000) == VigiaTurno.Acao.NADA,
-                    "vigia 2.2.1: ele falando não é interrompido pela vigia");
+            // ele ainda falando (a transcrição continua chegando): nunca
+            // força no meio da frase. 2.2.2: nível sozinho, sem
+            // transcrição nova por 2,5 s, já não segura o turno (TV).
+            boolean forcouNoMeio = false;
+            for (long tt = 130000; tt <= 150000; tt += 500) {
+                if (tt % 1500 == 0) vigia.transcricaoUsuario("me conta uma história longa " + tt, tt);
+                vigia.nivelFalaUsuario(true, tt);
+                if (vigia.avaliar(tt) != VigiaTurno.Acao.NADA) forcouNoMeio = true;
+            }
+            conferir(!forcouNoMeio, "vigia 2.2.1: ele falando não é interrompido pela vigia");
         }
 
         // ===== 2.1.6: captura de tela (códigos, repetição, quadro preto) =====
@@ -2522,10 +2546,13 @@ public class TesteLogica {
                             && PersonagemFlutuante.aberturaVisual(0.55) > 0.3
                             && PersonagemFlutuante.aberturaVisual(0.55) < 0.7,
                     "boca 2.1.9: zona morta fecha a boca e a curva é suave");
-            conferir(PersonagemFlutuante.alturaBocaPx(580, 1.0) <= 580 * 0.066 * 0.30 + 0.01
+            conferir(PersonagemFlutuante.alturaBocaPx(580, 1.0)
+                                    <= 580 * 0.066 * PersonagemFlutuante.BOCA_ALTURA_MAX + 0.01
+                            && PersonagemFlutuante.alturaBocaPx(580, 1.0) < 580 * 0.066 * 0.6
+                            && PersonagemFlutuante.alturaBocaPx(580, 1.0) > 580 * 0.066 * 0.4
                             && PersonagemFlutuante.alturaBocaPx(580, 0.05) == 0
                             && PersonagemFlutuante.larguraAberturaPx(580, 1.0) < 580 * 0.066,
-                    "boca 2.2.1: abertura menor que os lábios, sem borrão");
+                    "boca 2.2.2: abertura visível mas menor que os lábios, sem borrão");
             double fechada = aberta;
             for (int i = 0; i < 8; i++) fechada = PersonagemFlutuante.aberturaBoca(0.0, fechada);
             conferir(fechada < 0.15,
@@ -2740,8 +2767,8 @@ public class TesteLogica {
                             "para de ouvir".split(" "), false)
                             && !Conversa.querPausarExplicito("to falando com outra pessoa",
                             "to falando com outra pessoa".split(" "), true, true)
-                            && Conversa.querPausarExplicito("fica quieto",
-                            "fica quieto".split(" "), false, true)
+                            && Conversa.querPausarExplicito("mix fica quieto",
+                            "mix fica quieto".split(" "), true, false)
                             && !Conversa.querPausarExplicito("pausa, corta de 10 a 20 segundos",
                             "pausa corta de 10 a 20 segundos".split(" "), true, true),
                     "2.2.1 A: explícito sim; intenção e comando com 'pausa' não");
@@ -2755,12 +2782,15 @@ public class TesteLogica {
             vNivel.nivelFalaUsuario(true, 1000);
             vNivel.nivelFalaUsuario(true, 1399);
             conferir(!vNivel.turnoAberto(), "2.2.1 B: pico curto de nível não abre turno");
+            // 2.2.2: nem fala sustentada abre turno sem transcrição (era
+            // o barulho/TV que fazia a vigia forçar e reconectar à toa).
             vNivel.nivelFalaUsuario(true, 1400);
-            conferir(vNivel.turnoAberto() && vNivel.turnoPorNivel(),
-                    "2.2.1 B: fala sustentada abre o turno mesmo sem transcrição");
-            vNivel.nivelFalaUsuario(false, 1500);
-            conferir(vNivel.avaliar(4200) == VigiaTurno.Acao.FORCAR_FIM_TURNO,
-                    "2.2.1 B: turno por nível sem resposta força o fim do turno");
+            vNivel.nivelFalaUsuario(true, 3000);
+            conferir(!vNivel.turnoAberto() && !vNivel.turnoPorNivel(),
+                    "2.2.2 B: nível sustentado sem transcrição não abre turno");
+            vNivel.nivelFalaUsuario(false, 3100);
+            conferir(vNivel.avaliar(9000) == VigiaTurno.Acao.NADA,
+                    "2.2.2 B: sem turno aberto a vigia não força nem reconecta");
             VigiaTurno.MedidorLatencia med = new VigiaTurno.MedidorLatencia();
             med.fimDaFala(10000);
             med.transcricao(10400);
@@ -2849,8 +2879,10 @@ public class TesteLogica {
                             && SaidaVoz.PoliticaFoco.decidir(SaidaVoz.PoliticaFoco.FOCO_GANHO, true)
                                     == SaidaVoz.PoliticaFoco.Acao.RETOMAR
                             && SaidaVoz.PoliticaFoco.decidir(SaidaVoz.PoliticaFoco.FOCO_PERDA, true)
+                                    == SaidaVoz.PoliticaFoco.Acao.REPEDIR
+                            && SaidaVoz.PoliticaFoco.decidir(SaidaVoz.PoliticaFoco.FOCO_PERDA, false)
                                     == SaidaVoz.PoliticaFoco.Acao.PARAR,
-                    "2.2.1 D: foco duck/segurar/retomar/parar conforme a perda");
+                    "2.2.1 D (2.2.2): foco duck/segurar/retomar; perda definitiva na fala repede, calado para");
             conferir(SaidaVoz.PoliticaFoco.devePedirFoco(true, false)
                             && !SaidaVoz.PoliticaFoco.devePedirFoco(false, false)
                             && SaidaVoz.PoliticaFoco.deveSoltarFoco(false, true)
@@ -2930,24 +2962,18 @@ public class TesteLogica {
                                     .equals("personagem_apontar_esq.png"),
                     "poses assets: espera roteia para ESPERA_CRUZAR/ALONGAR/AGACHAR");
 
-            // Escala de visibilidade ~1,3x em torno da âncora.
+            // 2.2.2: sem escala extra (a boca 1,3x era a "mancha" da foto).
             conferir(PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.FECHADA) == 1.0
-                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.ABERTA) == 1.30
-                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.MEDIA) == 1.30
-                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.O) == 1.30
-                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.LEVE) > 1.0
-                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.LEVE) < 1.30,
-                    "boca escala: fechada 1,0; abertas 1,3x; leve intermediária");
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.ABERTA) == 1.0
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.MEDIA) == 1.0
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.O) == 1.0
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.LEVE) == 1.0
+                            && !PersonagemFlutuante.BOCA_POR_SPRITES,
+                    "boca 2.2.2: todas as formas em escala 1,0 e sprites desligados");
             double[] ret = PersonagemFlutuante.retanguloBocaEscalado(580, 866,
                     PersonagemFlutuante.Pose.BASE, false, PersonagemFlutuante.Boca.ABERTA);
-            double ax = 580 * 0.508;
-            double ay = 866 * 0.153;
-            double centroX = ret[0] + (ax - 0) * 1.30; // âncora mapeada pelo retângulo
-            conferir(Math.abs(ret[2] - ret[0] - 580 * 1.30) < 0.5
-                            && Math.abs(ret[3] - ret[1] - 866 * 1.30) < 0.5
-                            && Math.abs(centroX - ax) < 0.5
-                            && Math.abs(ret[1] + ay * 1.30 - ay) < 0.5,
-                    "boca escala: canvas 1,3x com o centro da boca parado na âncora");
+            conferir(ret[0] == 0 && ret[1] == 0 && ret[2] == 580 && ret[3] == 866,
+                    "boca 2.2.2: aberta desenha no canvas do personagem, sem crescer");
             double[] retFechada = PersonagemFlutuante.retanguloBocaEscalado(580, 866,
                     PersonagemFlutuante.Pose.BASE, false, PersonagemFlutuante.Boca.FECHADA);
             conferir(retFechada[0] == 0 && retFechada[1] == 0
@@ -2955,11 +2981,9 @@ public class TesteLogica {
                     "boca escala: fechada desenha sem escala (transparente)");
             double[] retAgachar = PersonagemFlutuante.retanguloBocaEscalado(580, 866,
                     PersonagemFlutuante.Pose.AGACHAR, false, PersonagemFlutuante.Boca.ABERTA);
-            double axAg = 580 * 0.513;
-            double ayAg = 866 * 0.449;
-            conferir(Math.abs(retAgachar[0] + axAg * 1.30 - axAg) < 0.5
-                            && Math.abs(retAgachar[1] + ayAg * 1.30 - ayAg) < 0.5,
-                    "boca escala: agachar escala em torno da própria âncora");
+            conferir(retAgachar[0] == 0 && retAgachar[1] == 0
+                            && retAgachar[2] == 580 && retAgachar[3] == 866,
+                    "boca 2.2.2: agachar também sem escala extra");
 
             // Espera natural: ocioso gera gestos espaçados; chamado cancela já
             double[] sorteioFixo = {0.1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
@@ -3030,6 +3054,256 @@ public class TesteLogica {
                             && EsperaPersonagem.transformacao(
                                     EsperaPersonagem.GestoEspera.AGACHAR, 0)[1] == 1.0,
                     "espera 2.2.1: transformações suaves de olhar e agachar");
+        }
+
+        // ===== 2.2.2: correções da revisão do teste da 2.2.1 =====
+        {
+            // P0: toque rápido nunca vira toque longo (pausa)
+            GestoToque g = new GestoToque(36);
+            g.baixou(0, 100, 100);
+            GestoToque.Fim fimRapido = g.soltou(120, 102, 101);
+            conferir(fimRapido == GestoToque.Fim.TOQUE && !g.deveDispararLongo(700)
+                            && !g.deveDispararLongo(5000),
+                    "gesto 2.2.2: toque rápido abre o Mix e o aviso atrasado não pausa");
+            boolean algumLongo = false;
+            for (int i = 0; i < 20; i++) {
+                long tg = i * 1000L;
+                g.baixou(tg, 50, 50);
+                g.moveu(53, 52);
+                g.soltou(tg + 150, 53, 52);
+                if (g.deveDispararLongo(tg + 620)) algumLongo = true;
+            }
+            conferir(!algumLongo, "gesto 2.2.2: 20 toques rápidos seguidos, nenhuma pausa");
+            g.baixou(0, 100, 100);
+            conferir(!g.deveDispararLongo(500) && g.deveDispararLongo(GestoToque.LONGO_MS)
+                            && !g.deveDispararLongo(GestoToque.LONGO_MS + 100)
+                            && g.soltou(900, 100, 100) == GestoToque.Fim.NADA,
+                    "gesto 2.2.2: segurar parado pausa uma vez só e soltar não abre o Mix");
+            g.baixou(0, 100, 100);
+            g.moveu(200, 100);
+            g.moveu(100, 100);
+            conferir(!g.deveDispararLongo(800) && g.soltou(900, 100, 100) == GestoToque.Fim.ARRASTO,
+                    "gesto 2.2.2: arrastar (mesmo voltando ao lugar) nunca pausa");
+            g.baixou(0, 100, 100);
+            g.cancelou();
+            conferir(!g.deveDispararLongo(800), "gesto 2.2.2: gesto cancelado pelo sistema não pausa");
+            g.baixou(0, 100, 100);
+            conferir(g.soltou(450, 100, 100) == GestoToque.Fim.NADA && !g.deveDispararLongo(700),
+                    "gesto 2.2.2: soltar no meio-termo não abre nem pausa");
+        }
+
+        // ----- 2.2.2: vigia de turno -----
+        {
+            VigiaTurno.Vigia v1 = new VigiaTurno.Vigia();
+            for (long tt = 0; tt <= 3000; tt += 100) v1.nivelFalaUsuario(true, tt);
+            conferir(!v1.turnoAberto() && v1.avaliar(9000) == VigiaTurno.Acao.NADA,
+                    "vigia 2.2.2: barulho/nível sozinho nunca abre turno nem força o fim");
+
+            VigiaTurno.Vigia v2 = new VigiaTurno.Vigia();
+            v2.transcricaoUsuario("abre o video", 1000);
+            for (long tt = 1000; tt <= 12000; tt += 100) v2.nivelFalaUsuario(true, tt);
+            conferir(v2.avaliar(5400) == VigiaTurno.Acao.NADA
+                            && v2.avaliar(5500) == VigiaTurno.Acao.FORCAR_FIM_TURNO
+                            && v2.avaliar(10499) == VigiaTurno.Acao.NADA
+                            && v2.avaliar(10500) == VigiaTurno.Acao.RECONECTAR,
+                    "vigia 2.2.2: TV de fundo não segura o turno; transcrição parada 2,5 s fecha");
+
+            VigiaTurno.Vigia v3 = new VigiaTurno.Vigia();
+            boolean forcouFalando = false;
+            for (long tt = 0; tt <= 10000; tt += 100) {
+                if (tt % 800 == 0) v3.transcricaoUsuario("frase longa " + tt, tt);
+                v3.nivelFalaUsuario(true, tt);
+                if (v3.avaliar(tt) != VigiaTurno.Acao.NADA) forcouFalando = true;
+            }
+            conferir(!forcouFalando, "vigia 2.2.2: falando com transcrição chegando, nunca é cortado");
+
+            VigiaTurno.Vigia v4 = new VigiaTurno.Vigia();
+            v4.transcricaoUsuario("oi", 0);
+            v4.nivelFalaUsuario(true, 500);
+            v4.nivelFalaUsuario(false, 600);
+            conferir(v4.avaliar(1199) == VigiaTurno.Acao.NADA
+                            && v4.avaliar(3199) == VigiaTurno.Acao.NADA
+                            && v4.avaliar(3200) == VigiaTurno.Acao.FORCAR_FIM_TURNO,
+                    "vigia 2.2.2: parou de falar (700 ms) + 2 s sem resposta força o fim");
+        }
+
+        // ----- 2.2.2: protocolo -----
+        {
+            conferir(LiveProtocolo.montarFimAudio().equals("{\"realtimeInput\":{\"audioStreamEnd\":true}}"),
+                    "protocolo 2.2.2: fim do turno forçado é audioStreamEnd (vale com VAD automático)");
+            String setupMin = LiveProtocolo.montarSetup("modelo-x", "Charon", "persona", null, false);
+            conferir(setupMin.contains("português do Brasil") && !setupMin.contains("languageCodes"),
+                    "protocolo 2.2.2: setup mínimo sem languageCodes, idioma reforçado na instrução");
+        }
+
+        // ----- 2.2.2: interrupção em duas etapas e eco aprendido -----
+        {
+            Interrupcao.CorteSuave cs = new Interrupcao.CorteSuave();
+            conferir(cs.disparou(1000, 860, 0.8) == Interrupcao.CorteSuave.Acao.ABAFAR
+                            && cs.suspeitando()
+                            && cs.disparou(1010, 900, 0.9) == Interrupcao.CorteSuave.Acao.NADA,
+                    "corte 2.2.2: disparo abafa a voz (uma vez), não corta");
+            conferir(cs.avaliar(1100, true) == Interrupcao.CorteSuave.Acao.NADA
+                            && cs.avaliar(1310, true) == Interrupcao.CorteSuave.Acao.CORTAR
+                            && !cs.suspeitando(),
+                    "corte 2.2.2: ele continua falando (450 ms desde o início) = corta de vez");
+            Interrupcao.CorteSuave cs2 = new Interrupcao.CorteSuave();
+            cs2.disparou(1000, 860, 0.8);
+            conferir(cs2.avaliar(1200, false) == Interrupcao.CorteSuave.Acao.NADA
+                            && cs2.avaliar(1899, false) == Interrupcao.CorteSuave.Acao.NADA
+                            && cs2.avaliar(1900, false) == Interrupcao.CorteSuave.Acao.RESTAURAR
+                            && Math.abs(cs2.razao() - 0.8) < 1e-9,
+                    "corte 2.2.2: sem confirmação em 900 ms era eco: a voz volta");
+            Interrupcao.CorteSuave cs3 = new Interrupcao.CorteSuave();
+            cs3.disparou(1000, 860, 0.8);
+            cs3.encerrar();
+            conferir(!cs3.suspeitando() && cs3.avaliar(5000, false) == Interrupcao.CorteSuave.Acao.NADA,
+                    "corte 2.2.2: confirmação do servidor encerra a suspeita");
+
+            Interrupcao.Detector det222 = new Interrupcao.Detector();
+            boolean disparouEco = false;
+            for (long tt = 1000; tt <= 1400; tt += 32) {
+                if (det222.alimentar(0.40, 0.5, true, tt, 0)) disparouEco = true;
+            }
+            double razaoEco = det222.razaoUltimoDisparo();
+            det222.referencia().aprenderFalsoAlarme(razaoEco);
+            boolean disparouDepois = false;
+            for (long tt = 3000; tt <= 3600; tt += 32) {
+                if (det222.alimentar(0.40, 0.5, true, tt, 0)) disparouDepois = true;
+            }
+            conferir(disparouEco && Math.abs(razaoEco - 0.8) < 0.01 && !disparouDepois,
+                    "eco 2.2.2: falso alarme aprendido — o mesmo eco forte não corta de novo");
+            boolean vozDele = false;
+            for (long tt = 5000; tt <= 5400; tt += 32) {
+                if (det222.alimentar(0.95, 0.5, true, tt, 0)) vozDele = true;
+            }
+            conferir(vozDele, "eco 2.2.2: depois de aprender, a voz dele por cima ainda interrompe");
+        }
+
+        // ----- 2.2.2: ganho do microfone congelado com o Mix falando -----
+        {
+            byte[] vozForte = new byte[1024];
+            byte[] ecoFraco = new byte[1024];
+            for (int i = 0; i < 512; i++) {
+                short v = (short) (Math.sin(i * 0.3) * 8000);
+                short e = (short) (Math.sin(i * 0.3) * 300);
+                vozForte[2 * i] = (byte) v;
+                vozForte[2 * i + 1] = (byte) (v >> 8);
+                ecoFraco[2 * i] = (byte) e;
+                ecoFraco[2 * i + 1] = (byte) (e >> 8);
+            }
+            AudioEntrada.Ganho gCong = new AudioEntrada.Ganho();
+            for (int k = 0; k < 10; k++) gCong.aplicar(vozForte);
+            double ganhoVoz = gCong.ganhoAtual();
+            for (int k = 0; k < 60; k++) gCong.aplicar(ecoFraco, false);
+            AudioEntrada.Ganho gLivre = new AudioEntrada.Ganho();
+            for (int k = 0; k < 10; k++) gLivre.aplicar(vozForte);
+            for (int k = 0; k < 60; k++) gLivre.aplicar(ecoFraco);
+            conferir(gCong.ganhoAtual() == ganhoVoz && gLivre.ganhoAtual() > ganhoVoz * 3,
+                    "ganho 2.2.2: congelado o eco não sobe o ganho (livre subiria, o erro da 2.2.1)");
+            conferir(Math.abs(SaidaVoz.nivelBoca(vozForte) - (8000 / 32768.0 / Math.sqrt(2)) * 3.2) < 0.01
+                            && SaidaVoz.nivelBoca(null) == 0,
+                    "boca 2.2.2: nível da boca medido antes do ganho (RMS x 3,2)");
+        }
+
+        // ----- 2.2.2: foco por turno, colchão e nível que está tocando -----
+        {
+            conferir(SaidaVoz.PoliticaFoco.fatorPara(SaidaVoz.PoliticaFoco.Acao.REPEDIR)
+                            == SaidaVoz.PoliticaFoco.FATOR_DUCK,
+                    "foco 2.2.2: perda definitiva na fala continua abafada, sem mute");
+            conferir(!SaidaVoz.PoliticaFoco.deveSoltarFocoTurno(false, true, 5000)
+                            && !SaidaVoz.PoliticaFoco.deveSoltarFocoTurno(true, true, 299)
+                            && SaidaVoz.PoliticaFoco.deveSoltarFocoTurno(true, true, 300)
+                            && !SaidaVoz.PoliticaFoco.deveSoltarFocoTurno(true, false, 1499)
+                            && SaidaVoz.PoliticaFoco.deveSoltarFocoTurno(true, false, 1500),
+                    "foco 2.2.2: segura o turno inteiro; solta com turno completo +300 ms ou 1,5 s parado");
+            conferir(SaidaVoz.PoliticaFoco.pedirFocoDeNovo(1000, 0)
+                            && !SaidaVoz.PoliticaFoco.pedirFocoDeNovo(2999, 1000)
+                            && SaidaVoz.PoliticaFoco.pedirFocoDeNovo(3000, 1000),
+                    "foco 2.2.2: repede no máximo a cada 2 s");
+            conferir(!SaidaVoz.PoliticaFoco.segurarEsgotado(1000, 6999)
+                            && SaidaVoz.PoliticaFoco.segurarEsgotado(1000, 7000)
+                            && !SaidaVoz.PoliticaFoco.segurarEsgotado(0, 99999),
+                    "foco 2.2.2: fala segurada tem prazo de 6 s");
+
+            SaidaVoz.Colchao col = new SaidaVoz.Colchao();
+            int b100 = 100 * SaidaVoz.Colchao.BYTES_POR_MS;
+            conferir(!col.podeTocar(b100, false, 0) && !col.podeTocar(b100 * 2, false, 100)
+                            && col.podeTocar(b100 * 3, false, 150),
+                    "colchão 2.2.2: começo do turno junta ~300 ms antes de tocar");
+            conferir(col.podeTocar(10, false, 200), "colchão 2.2.2: depois de começar, toca direto");
+            col.secou();
+            conferir(!col.podeTocar(b100, false, 1000) && col.podeTocar(b100 * 2, false, 1010),
+                    "colchão 2.2.2: depois de uma seca no meio, junta ~200 ms");
+            col.novoTurno();
+            conferir(col.podeTocar(b100, true, 5000), "colchão 2.2.2: turno completo toca o que tem");
+            col.novoTurno();
+            conferir(!col.podeTocar(48, false, 6000) && !col.podeTocar(48, false, 6449)
+                            && col.podeTocar(48, false, 6450),
+                    "colchão 2.2.2: nunca espera mais que 450 ms");
+            col.novoTurno();
+            conferir(!col.podeTocar(0, false, 7000), "colchão 2.2.2: fila vazia não toca");
+
+            SaidaVoz.NivelTocando nt = new SaidaVoz.NivelTocando();
+            nt.escreveu(960, 0.2, 0.4);
+            nt.escreveu(960, 0.6, 0.9);
+            conferir(nt.faltaTocar(1000) == 920 && Math.abs(nt.nivelEm(0) - 0.2) < 1e-9
+                            && Math.abs(nt.nivelEcoEm(100) - 0.4) < 1e-9,
+                    "nível 2.2.2: o pedaço escrito primeiro é o que soa primeiro");
+            conferir(Math.abs(nt.nivelEm(960) - 0.6) < 1e-9 && Math.abs(nt.nivelEcoEm(1500) - 0.9) < 1e-9
+                            && !nt.tocouTudo(1500),
+                    "nível 2.2.2: a boca e o eco seguem a posição de reprodução");
+            conferir(nt.nivelEm(1920) == 0 && nt.tocouTudo(1920), "nível 2.2.2: tudo tocado = boca fecha");
+            nt.escreveu(960, 0.5, 0.5);
+            nt.reiniciar();
+            conferir(nt.tocouTudo(0) && nt.nivelEm(0) == 0, "nível 2.2.2: corte (flush) zera junto");
+        }
+
+        // ----- 2.2.2: privacidade do registro, pausa com nome, apontar -----
+        {
+            String resumoPriv = Privacidade.resumo("Mix, abre o vídeo do Vasco");
+            conferir(resumoPriv.equals("[6 palavras, 26 caracteres]") && !resumoPriv.contains("Vasco")
+                            && Privacidade.resumo(null).equals("[vazio]")
+                            && Privacidade.resumo("   ").equals("[vazio]")
+                            && Privacidade.resumo("oi").equals("[1 palavra, 2 caracteres]"),
+                    "privacidade 2.2.2: o registro guarda só o tamanho do que foi falado");
+
+            conferir(!Conversa.querPausarExplicito("fica quieto", "fica quieto".split(" "), false, true)
+                            && !Conversa.querPausarExplicito("pausa", "pausa".split(" "), false, true)
+                            && Conversa.querPausarExplicito("mix fica quieto",
+                                    "mix fica quieto".split(" "), true, false)
+                            && Conversa.querPausarExplicito("mix pausa", "mix pausa".split(" "), true, true),
+                    "pausa 2.2.2: só com o nome (\"Mix, pausa\"); janela aberta sozinha não pausa");
+            conferir(Conversa.gatilhoPausa("mix fica quieto", "mix fica quieto".split(" ")).equals("fica quieto")
+                            && Conversa.gatilhoPausa("mix pausa", "mix pausa".split(" ")).equals("pausa")
+                            && Conversa.gatilhoPausa("abre o video", "abre o video".split(" ")).isEmpty(),
+                    "pausa 2.2.2: o registro diz o motivo (gatilho) sem gravar a frase");
+
+            EstadoBolha.definirExecutorApontamento(null);
+            List<ApontarTela.Ponto> pts = new ArrayList<>();
+            ApontarTela.Ponto pt = new ApontarTela.Ponto();
+            pt.x = 0.5;
+            pt.y = 0.5;
+            pts.add(pt);
+            long agoraAp = System.currentTimeMillis();
+            EstadoBolha.apontar(pts);
+            conferir(EstadoBolha.tirarPendente(agoraAp + 100) == pts
+                            && EstadoBolha.tirarPendente(agoraAp + 200) == null,
+                    "apontar 2.2.2: pontos sem o personagem de pé ficam guardados (uma vez)");
+            EstadoBolha.apontar(pts);
+            conferir(EstadoBolha.tirarPendente(System.currentTimeMillis()
+                            + EstadoBolha.VALIDADE_PENDENTE_MS + 1000) == null,
+                    "apontar 2.2.2: pontos guardados vencem em 8 s");
+            final List<Integer> recebidos = new ArrayList<>();
+            EstadoBolha.apontar(pts);
+            EstadoBolha.definirExecutorApontamento(new EstadoBolha.ExecutorApontamento() {
+                @Override public void apontar(List<ApontarTela.Ponto> p) { recebidos.add(p.size()); }
+                @Override public void cancelar() {}
+            });
+            conferir(recebidos.size() == 1 && recebidos.get(0) == 1,
+                    "apontar 2.2.2: quando o personagem aparece, os pontos guardados saem");
+            EstadoBolha.definirExecutorApontamento(null);
+            EstadoBolha.cancelarApontamento();
         }
 
         System.out.println(falhas == 0 ? "TODOS OS TESTES PASSARAM" : falhas + " FALHAS");

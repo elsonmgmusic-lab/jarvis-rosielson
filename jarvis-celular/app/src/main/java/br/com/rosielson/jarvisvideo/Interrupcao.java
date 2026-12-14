@@ -90,6 +90,20 @@ public final class Interrupcao {
             if (atenuacao > ATENUACAO_MAX) atenuacao = ATENUACAO_MAX;
         }
 
+        /**
+         * Falso alarme confirmado (2.2.2): a "fala dele" que disparou o
+         * corte não se sustentou nem foi confirmada pelo servidor — era
+         * eco forte. Antes o estimador só aprendia ABAIXO do limiar, então
+         * eco acima do limiar nunca era aprendido e cortava a fala do Mix
+         * de novo e de novo. Agora a atenuação sobe até a razão observada
+         * (com folga), dentro do teto.
+         */
+        public void aprenderFalsoAlarme(double razaoObservada) {
+            if (razaoObservada <= 0 || Double.isNaN(razaoObservada)) return;
+            double alvo = Math.min(ATENUACAO_MAX, razaoObservada * 1.15);
+            if (alvo > atenuacao) atenuacao = alvo;
+        }
+
         public double atenuacao() { return atenuacao; }
         public double ecoReferencia() { return ecoReferencia; }
     }
@@ -100,6 +114,9 @@ public final class Interrupcao {
         private long ultimoDisparoMs = -10_000;
         private long ultimaLatenciaMs = -1;
         private boolean usuarioFalando = false;
+        /** Maior razão mic/saída do episódio "acima do eco" atual (2.2.2). */
+        private double razaoEpisodio = 0;
+        private double razaoUltimoDisparo = 0;
 
         public void reiniciar() {
             referencia.reiniciar();
@@ -107,7 +124,15 @@ public final class Interrupcao {
             ultimoDisparoMs = -10_000;
             ultimaLatenciaMs = -1;
             usuarioFalando = false;
+            razaoEpisodio = 0;
+            razaoUltimoDisparo = 0;
         }
+
+        /**
+         * Razão mic/saída do episódio que disparou o último corte: é o
+         * que o estimador aprende se o corte se revelar falso alarme.
+         */
+        public double razaoUltimoDisparo() { return razaoUltimoDisparo; }
 
         /** Ele está falando por cima agora (acima do eco esperado)? */
         public boolean usuarioFalando() { return usuarioFalando; }
@@ -144,10 +169,17 @@ public final class Interrupcao {
                 referencia.aprender(nivelMic, nivelSaida);
                 acimaDesdeMs = -1;
                 usuarioFalando = false;
+                razaoEpisodio = 0;
                 return false;
             }
             usuarioFalando = true;
-            if (acimaDesdeMs < 0) acimaDesdeMs = agoraMs;
+            if (acimaDesdeMs < 0) {
+                acimaDesdeMs = agoraMs;
+                razaoEpisodio = 0;
+            }
+            if (nivelSaida > 0.05) {
+                razaoEpisodio = Math.max(razaoEpisodio, nivelMic / nivelSaida);
+            }
             // Guarda mínima no onset da frase (40 ms): a referência já
             // prevê o eco do início, então não precisa dos 300 ms
             // antigos que comiam o começo das interrupções dele.
@@ -158,6 +190,7 @@ public final class Interrupcao {
             if (agoraMs - acimaDesdeMs >= SUSTENTACAO_MS) {
                 ultimoDisparoMs = agoraMs;
                 ultimaLatenciaMs = agoraMs - acimaDesdeMs;
+                razaoUltimoDisparo = razaoEpisodio;
                 acimaDesdeMs = -1;
                 return true;
             }
@@ -167,6 +200,78 @@ public final class Interrupcao {
         /** Compatibilidade: sem o instante de início da frase. */
         public boolean alimentar(double nivelMic, double nivelSaida, boolean falando, long agoraMs) {
             return alimentar(nivelMic, nivelSaida, falando, agoraMs, -1);
+        }
+    }
+
+    /**
+     * Corte em duas etapas (2.2.2) — o "mute breve" da 2.2.1.
+     *
+     * Antes, qualquer disparo do detector cortava a fala NA HORA (apagava
+     * a fila e descartava até 2,5 s do áudio que chegava). Eco forte da
+     * própria voz disparava o detector: o Mix ficava mudo no meio da
+     * frase sem ninguém ter falado.
+     *
+     * Agora:
+     * 1. Disparo do detector → ABAFAR: a voz cai na hora para quase nada
+     *    (soa como "parou"), mas o áudio continua na fila.
+     * 2. Ele continua falando por {@link #CONFIRMAR_LOCAL_MS} desde o
+     *    começo da fala, ou o servidor confirma a interrupção → CORTAR de
+     *    vez (apaga a fila, descarta o resto do turno).
+     * 3. Nada disso em {@link #PRAZO_SUSPEITA_MS} → RESTAURAR: era eco;
+     *    a voz volta ao normal sem buraco e o estimador aprende o eco.
+     */
+    public static final class CorteSuave {
+        /** Fala dele sustentada (desde o início) para cortar de vez sem esperar o servidor. */
+        public static final long CONFIRMAR_LOCAL_MS = 450;
+        /** Sem confirmação até aqui (e ele calado): falso alarme. */
+        public static final long PRAZO_SUSPEITA_MS = 900;
+        /** Volume da voz do Mix enquanto a interrupção não se confirma. */
+        public static final float VOLUME_ABAFADO = 0.12f;
+
+        public enum Acao { NADA, ABAFAR, CORTAR, RESTAURAR }
+
+        private long suspeitaDesdeMs = -1;
+        private long falaDesdeMs = -1;
+        private double razao = 0;
+
+        public boolean suspeitando() { return suspeitaDesdeMs >= 0; }
+
+        /** Razão mic/saída do disparo em suspeita (para aprender no falso alarme). */
+        public double razao() { return razao; }
+
+        /**
+         * O detector disparou.
+         * @param falaDesdeMs quando a fala dele (o episódio acima do eco) começou
+         */
+        public Acao disparou(long agoraMs, long falaDesdeMs, double razaoDisparo) {
+            if (suspeitando()) return Acao.NADA;
+            suspeitaDesdeMs = agoraMs;
+            this.falaDesdeMs = falaDesdeMs > 0 ? falaDesdeMs : agoraMs;
+            razao = razaoDisparo;
+            return Acao.ABAFAR;
+        }
+
+        /** A cada bloco do microfone durante a suspeita. */
+        public Acao avaliar(long agoraMs, boolean usuarioFalandoAgora) {
+            if (!suspeitando()) return Acao.NADA;
+            if (usuarioFalandoAgora) {
+                if (agoraMs - falaDesdeMs >= CONFIRMAR_LOCAL_MS) {
+                    encerrar();
+                    return Acao.CORTAR;
+                }
+                return Acao.NADA;
+            }
+            if (agoraMs - suspeitaDesdeMs >= PRAZO_SUSPEITA_MS) {
+                encerrar();
+                return Acao.RESTAURAR;
+            }
+            return Acao.NADA;
+        }
+
+        /** O servidor confirmou a interrupção (ou o turno acabou): sai da suspeita. */
+        public void encerrar() {
+            suspeitaDesdeMs = -1;
+            falaDesdeMs = -1;
         }
     }
 

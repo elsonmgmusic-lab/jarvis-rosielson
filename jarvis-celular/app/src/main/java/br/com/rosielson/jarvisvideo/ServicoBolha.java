@@ -184,6 +184,20 @@ public class ServicoBolha extends Service {
                 handler.post(() -> cancelarApontamento("cancelado pela tela"));
             }
         });
+        // 2.2.2: na foto de uma pergunta sobre a tela, o personagem some
+        // por um instante (não cobre o que ele quer mostrar) e volta.
+        EstadoBolha.definirOcultadorCaptura(new EstadoBolha.OcultadorCaptura() {
+            @Override public void ocultar(long prazoMs) {
+                handler.post(() -> {
+                    definirOcultoCaptura(true);
+                    handler.removeCallbacks(restaurarAposCaptura);
+                    handler.postDelayed(restaurarAposCaptura, Math.max(300, prazoMs));
+                });
+            }
+            @Override public void mostrar() {
+                handler.post(restaurarAposCaptura);
+            }
+        });
         registrarReceptorTela();
         carregarSons();
         sincronizarBolha("criação do serviço");
@@ -220,6 +234,8 @@ public class ServicoBolha extends Service {
         EstadoBolha.definirOuvinte(null);
         EstadoBolha.definirAoSincronizar(null);
         EstadoBolha.definirExecutorApontamento(null);
+        EstadoBolha.definirOcultadorCaptura(null);
+        handler.removeCallbacks(restaurarAposCaptura);
         cancelarApontamento("serviço encerrado");
         removerMarcador();
         if (animadorPulo != null) animadorPulo.cancel();
@@ -280,7 +296,7 @@ public class ServicoBolha extends Service {
         if (nm == null) return;
         NotificationChannel canal = new NotificationChannel(CANAL, "Mix ouvindo",
                 NotificationManager.IMPORTANCE_LOW);
-        canal.setDescription("Mantém o Mix ouvindo enquanto a bolinha está visível");
+        canal.setDescription("Mantém o Mix ouvindo enquanto ele estiver ligado");
         canal.setShowBadge(false);
         nm.createNotificationChannel(canal);
     }
@@ -295,7 +311,10 @@ public class ServicoBolha extends Service {
                 : new Notification.Builder(this);
         return b.setSmallIcon(R.drawable.ic_notificacao)
                 .setContentTitle(EstadoBolha.textoNotificacao(estado))
-                .setContentText("Microfone aberto enquanto a bolinha estiver visível. "
+                // 2.2.2: o texto falava em "bolinha" (o flutuante agora é
+                // o personagem) e o microfone fica aberto com o Mix
+                // ligado, não só com o flutuante na tela.
+                .setContentText("Microfone aberto enquanto o Mix estiver ligado. "
                         + "Toque para abrir o Mix.")
                 .setContentIntent(toque)
                 .setOngoing(true)
@@ -1016,11 +1035,56 @@ public class ServicoBolha extends Service {
         try {
             janela.addView(marcador, parametrosMarcador);
             marcadorMontado = true;
+            // 2.2.2: px/py são coordenadas da TELA (o quadro capturado é
+            // a tela inteira). A janela pode começar abaixo da barra de
+            // status/recorte: depois de posicionada, confere onde ela
+            // ficou de verdade e corrige a diferença.
+            final int alvoX = px - tamanho / 2;
+            final int alvoY = py - tamanho / 2;
+            handler.postDelayed(() -> corrigirMarcador(alvoX, alvoY), 60);
         } catch (Exception e) {
             RegistroErros.registrar(this, "bolha: addView do marcador", e);
             marcador = null;
             marcadorMontado = false;
         }
+    }
+
+    /** Ajusta o marcador para a posição de TELA pedida (barra de status, recorte). */
+    private void corrigirMarcador(int alvoX, int alvoY) {
+        if (marcador == null || parametrosMarcador == null || !marcadorMontado || janela == null) return;
+        int[] loc = new int[2];
+        try { marcador.getLocationOnScreen(loc); } catch (Exception e) { return; }
+        int dx = alvoX - loc[0];
+        int dy = alvoY - loc[1];
+        if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+        parametrosMarcador.x += dx;
+        parametrosMarcador.y += dy;
+        try { janela.updateViewLayout(marcador, parametrosMarcador); } catch (Exception ignored) {}
+        RegistroErros.evento(this, "bolha", "marcador ajustado em (" + dx + "," + dy
+                + ") px para cair no ponto certo da tela");
+    }
+
+    /**
+     * Deslocamento da janela do personagem (tela − janela): a origem da
+     * janela pode ficar abaixo da barra de status. Serve para converter
+     * um ponto da TELA em posição da janela.
+     */
+    private int[] deslocamentoJanela() {
+        if (bolha == null || parametros == null || !bolha.isAttachedToWindow()) return new int[]{0, 0};
+        int[] loc = new int[2];
+        try { bolha.getLocationOnScreen(loc); } catch (Exception e) { return new int[]{0, 0}; }
+        return new int[]{
+                Math.round(loc[0] - bolha.getTranslationX()) - parametros.x,
+                Math.round(loc[1] - bolha.getTranslationY()) - parametros.y};
+    }
+
+    private final Runnable restaurarAposCaptura = () -> definirOcultoCaptura(false);
+
+    /** Some (ou volta) com o personagem e o marcador na hora da foto da tela. */
+    private void definirOcultoCaptura(boolean oculto) {
+        float alfa = oculto ? 0f : 1f;
+        if (bolha != null) bolha.setAlpha(alfa);
+        if (marcador != null) marcador.setAlpha(alfa);
     }
 
     private void removerMarcador() {
@@ -1039,8 +1103,38 @@ public class ServicoBolha extends Service {
      * para onde estava. Arrastar o personagem cancela (ele fica onde o
      * Rosielson deixar).
      */
+    /** Nova tentativa de apontar enquanto o personagem ainda não está na tela. */
+    private Runnable retentarApontamento;
+    private long apontamentoEsperandoDesdeMs = 0;
+
     private void iniciarApontamento(java.util.List<ApontarTela.Ponto> pontos) {
-        if (pontos == null || pontos.isEmpty() || !bolhaMontada || parametros == null) return;
+        if (pontos == null || pontos.isEmpty()) return;
+        if (retentarApontamento != null) {
+            handler.removeCallbacks(retentarApontamento);
+            retentarApontamento = null;
+        }
+        if (!bolhaMontada || parametros == null || bolha == null) {
+            // 2.2.2: antes os pontos eram jogados fora se a janela ainda
+            // não estava montada ("o apontar some"). Agora esperam o
+            // personagem aparecer, por até 8 s.
+            long agora = System.currentTimeMillis();
+            if (apontamentoEsperandoDesdeMs == 0) {
+                apontamentoEsperandoDesdeMs = agora;
+                RegistroErros.evento(this, "bolha",
+                        "apontamento esperando o personagem aparecer na tela");
+            }
+            if (agora - apontamentoEsperandoDesdeMs > EstadoBolha.VALIDADE_PENDENTE_MS) {
+                apontamentoEsperandoDesdeMs = 0;
+                RegistroErros.evento(this, "bolha",
+                        "apontamento descartado: o personagem não apareceu em "
+                                + (EstadoBolha.VALIDADE_PENDENTE_MS / 1000) + "s");
+                return;
+            }
+            retentarApontamento = () -> iniciarApontamento(pontos);
+            handler.postDelayed(retentarApontamento, 300);
+            return;
+        }
+        apontamentoEsperandoDesdeMs = 0;
         cancelarApontamento("nova sequência");
         sequenciaApontamento = pontos;
         indiceApontamento = 0;
@@ -1059,11 +1153,17 @@ public class ServicoBolha extends Service {
             return;
         }
         ApontarTela.Ponto ponto = sequenciaApontamento.get(indiceApontamento);
-        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
-        int px = (int) Math.round(ponto.x * m.widthPixels);
-        int py = (int) Math.round(ponto.y * m.heightPixels);
+        // 2.2.2: o ponto vem do quadro da TELA INTEIRA — mede a tela real
+        // (com as barras) e converte para a posição da janela do
+        // personagem. Antes usava a medida que desconta as barras: o
+        // personagem parava alto/baixo demais e o marcador errava o alvo.
+        int[] real = ServicoCaptura.tamanhoRealTela(this);
+        int px = (int) Math.round(ponto.x * real[0]);
+        int py = (int) Math.round(ponto.y * real[1]);
+        int[] desloc = deslocamentoJanela();
         int[] destino = PersonagemFlutuante.destinoAoLado(
-                px, py, m.widthPixels, m.heightPixels, larguraJanela, alturaJanela, dp(10));
+                px - desloc[0], py - desloc[1], real[0], real[1] - desloc[1],
+                larguraJanela, alturaJanela, dp(10));
         ladoApontamento = destino[2];
         andarPara(destino[0], destino[1], () -> {
             if (!apontando) return;
@@ -1089,6 +1189,11 @@ public class ServicoBolha extends Service {
     }
 
     private void cancelarApontamento(String motivo) {
+        if (retentarApontamento != null) {
+            handler.removeCallbacks(retentarApontamento);
+            retentarApontamento = null;
+            apontamentoEsperandoDesdeMs = 0;
+        }
         if (!apontando && sequenciaApontamento == null) return;
         apontando = false;
         sequenciaApontamento = null;
@@ -1121,16 +1226,31 @@ public class ServicoBolha extends Service {
         } catch (Exception ignored) {}
     }
 
-    /** Arrastar move; toque abre o Mix; toque longo pausa/retoma. */
+    /**
+     * Arrastar move; toque abre o Mix; toque longo pausa/retoma.
+     *
+     * 2.2.2: o toque longo fica num aviso que é CANCELADO ao soltar, ao
+     * arrastar e quando o sistema cancela o gesto; a decisão usa o gesto
+     * guardado em {@link GestoToque} (nunca o evento já reciclado). Na 2.2.1
+     * um toque rápido podia virar pausa e desligar a Live.
+     */
     private final class ToqueBolha implements View.OnTouchListener {
         private int xInicial, yInicial;
         private float toqueX, toqueY;
-        private long inicioMs;
-        private boolean longoDisparado;
+        private GestoToque gesto;
+        private final Runnable avisoLongo = () -> {
+            if (gesto == null || !gesto.deveDispararLongo(System.currentTimeMillis())) return;
+            vibrarCurto();
+            RegistroErros.evento(ServicoBolha.this, "bolha",
+                    "pausa/retomada pelo toque longo no personagem");
+            Runnable pausa = EstadoBolha.aoPedirPausa;
+            if (pausa != null) pausa.run();
+        };
 
         @Override
         public boolean onTouch(View v, MotionEvent evento) {
             if (parametros == null || bolha == null) return false;
+            if (gesto == null) gesto = new GestoToque(dp(12));
             switch (evento.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     maquinaEspera.cancelar(System.currentTimeMillis());
@@ -1138,26 +1258,23 @@ public class ServicoBolha extends Service {
                     yInicial = parametros.y;
                     toqueX = evento.getRawX();
                     toqueY = evento.getRawY();
-                    inicioMs = System.currentTimeMillis();
-                    longoDisparado = false;
-                    handler.postDelayed(() -> {
-                        int desloc = deslocamento(evento);
-                        if (EstadoBolha.ehToqueLongo(
-                                System.currentTimeMillis() - inicioMs, desloc, dp(12))) {
-                            longoDisparado = true;
-                            vibrarCurto();
-                            Runnable pausa = EstadoBolha.aoPedirPausa;
-                            if (pausa != null) pausa.run();
-                        }
-                    }, 480);
+                    gesto.baixou(System.currentTimeMillis(), toqueX, toqueY);
+                    handler.removeCallbacks(avisoLongo);
+                    handler.postDelayed(avisoLongo, GestoToque.LONGO_MS + 20);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    gesto.moveu(evento.getRawX(), evento.getRawY());
                     int dx = Math.round(evento.getRawX() - toqueX);
                     int dy = Math.round(evento.getRawY() - toqueY);
-                    if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) {
-                        // Ele pegou o personagem: cancela a caminhada/apontamento
-                        // e o personagem fica onde ele deixar.
+                    if (gesto.arrastando()) {
+                        handler.removeCallbacks(avisoLongo);
+                        // Ele PEGOU o personagem (arrasto de verdade, não um
+                        // esbarrão): cancela a caminhada/apontamento e o
+                        // personagem fica onde ele deixar. 2.2.2: antes 8 dp
+                        // de tremida já cancelavam o apontamento.
                         cancelarApontamento("arrastado pelo Rosielson");
+                    } else if (apontando) {
+                        return true; // esbarrão durante o apontamento: não mexe
                     }
                     android.util.DisplayMetrics m = getResources().getDisplayMetrics();
                     int[] pos = EstadoBolha.limitarPosicaoWH(
@@ -1170,29 +1287,35 @@ public class ServicoBolha extends Service {
                     return true;
                 }
                 case MotionEvent.ACTION_UP: {
-                    long duracao = System.currentTimeMillis() - inicioMs;
-                    int desloc = deslocamento(evento);
-                    if (!longoDisparado && EstadoBolha.ehToque(duracao, desloc, dp(12))) {
+                    handler.removeCallbacks(avisoLongo);
+                    GestoToque.Fim fim = gesto.soltou(
+                            System.currentTimeMillis(), evento.getRawX(), evento.getRawY());
+                    if (fim == GestoToque.Fim.TOQUE && apontando) {
+                        // 2.2.2: toque durante o apontamento é tratado como
+                        // acidental — abrir o app tiraria o personagem da
+                        // tela e a explicação sumiria no meio.
+                        RegistroErros.evento(ServicoBolha.this, "bolha",
+                                "toque durante o apontamento ignorado (explicação continua)");
+                    } else if (fim == GestoToque.Fim.TOQUE) {
                         // pulo de volta para dentro do aplicativo
                         animarVoltaAoApp(() -> {
                             // 2.1.9: ao abrir, o app vai para a frente e
                             // a sincronia remove o flutuante (pulo de volta).
                             abrirMix();
                         });
-                    } else if (desloc > dp(12)) {
+                    } else if (fim == GestoToque.Fim.ARRASTO) {
                         // soltou depois de arrastar: pouso com quique
                         animarPouso();
                     }
                     return true;
                 }
+                case MotionEvent.ACTION_CANCEL:
+                    handler.removeCallbacks(avisoLongo);
+                    gesto.cancelou();
+                    return true;
                 default:
                     return false;
             }
-        }
-
-        private int deslocamento(MotionEvent evento) {
-            return Math.round(Math.max(
-                    Math.abs(evento.getRawX() - toqueX), Math.abs(evento.getRawY() - toqueY)));
         }
     }
 }
