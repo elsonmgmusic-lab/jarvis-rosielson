@@ -19,13 +19,18 @@ public final class PersonagemFlutuante {
 
     private PersonagemFlutuante() {}
 
-    // Boca na imagem do personagem (frações da largura/altura do recorte).
-    public static final double BOCA_X = 0.500;
-    public static final double BOCA_Y = 0.143;
-    /** Largura da boca como fração da largura da imagem. */
-    public static final double BOCA_LARGURA = 0.130;
-    /** Proporção do recorte (largura/altura = 304/900). */
-    public static final double PROPORCAO = 304.0 / 900.0;
+    // Boca na imagem do personagem desenhado (frações da largura/altura
+    // do sprite 580x866; todos os sprites alinhados pela boca na 2.1.9).
+    public static final double BOCA_X = 0.503;
+    public static final double BOCA_Y = 0.197;
+    /** Largura dos lábios como fração da largura da imagem. */
+    public static final double BOCA_LARGURA = 0.110;
+    /** Altura máxima da abertura como fração da largura dos lábios. */
+    public static final double BOCA_ALTURA_MAX = 0.30;
+    /** Abertura abaixo disto é boca fechada (fica a boca do desenho). */
+    public static final double BOCA_MORTA = 0.10;
+    /** Proporção do sprite (largura/altura = 580/866). */
+    public static final double PROPORCAO = 580.0 / 866.0;
 
     public static final int ALTURA_PADRAO_DP = 170;
     public static final int ALTURA_MIN_DP = 96;
@@ -101,10 +106,34 @@ public final class PersonagemFlutuante {
      * fecha a boca.
      */
     public static double aberturaBoca(double amplitude, double aberturaAnterior) {
-        double alvo = (amplitude - 0.05) * 2.4;
+        double alvo = (amplitude - 0.07) * 2.0;
         alvo = Math.max(0, Math.min(1, alvo));
-        double passo = alvo > aberturaAnterior ? 0.65 : 0.35;
+        // Abre no ataque da sílaba e fecha mais devagar (sem tremer
+        // nem "estalar" fechada entre sílabas).
+        double passo = alvo > aberturaAnterior ? 0.55 : 0.18;
         return aberturaAnterior + (alvo - aberturaAnterior) * passo;
+    }
+
+    /**
+     * Abertura que vai para o desenho: zona morta (boca fechada =
+     * boca do desenho, nada desenhado por cima) e curva suave
+     * (smoothstep) para a abertura crescer de forma natural.
+     */
+    public static double aberturaVisual(double abertura) {
+        double a = Math.max(0, Math.min(1, abertura));
+        if (a <= BOCA_MORTA) return 0;
+        double t = (a - BOCA_MORTA) / (1.0 - BOCA_MORTA);
+        return t * t * (3 - 2 * t);
+    }
+
+    /** Altura da abertura desenhada (px) para uma janela de larguraPx. */
+    public static double alturaBocaPx(int larguraPx, double abertura) {
+        return BOCA_LARGURA * larguraPx * BOCA_ALTURA_MAX * aberturaVisual(abertura);
+    }
+
+    /** Largura da abertura desenhada (px): cresce um pouco ao abrir. */
+    public static double larguraAberturaPx(int larguraPx, double abertura) {
+        return BOCA_LARGURA * larguraPx * (0.44 + 0.14 * aberturaVisual(abertura));
     }
 
     /**
@@ -183,7 +212,47 @@ public final class PersonagemFlutuante {
 
     /** Centro e largura da boca em px para uma janela de larguraPx x alturaPx. */
     public static double[] posicaoBocaPx(int larguraPx, int alturaPx) {
-        return new double[]{BOCA_X * larguraPx, BOCA_Y * alturaPx, BOCA_LARGURA * larguraPx};
+        return posicaoBocaPx(larguraPx, alturaPx, false);
+    }
+
+    /** Idem, para o sprite espelhado (apontando para o outro lado). */
+    public static double[] posicaoBocaPx(int larguraPx, int alturaPx, boolean espelhado) {
+        double x = espelhado ? (1.0 - BOCA_X) : BOCA_X;
+        return new double[]{x * larguraPx, BOCA_Y * alturaPx, BOCA_LARGURA * larguraPx};
+    }
+
+    // ---------- poses desenhadas (2.1.9) ----------
+
+    /** Sprites do personagem desenhado (assets/personagem*.png). */
+    public enum Pose { BASE, APONTAR, EXPLICAR, POSITIVO }
+
+    /**
+     * Pose do sprite para o gesto atual: apontando usa o braço
+     * estendido; explicando alterna mãos gesticulando e repouso no
+     * ritmo das frases (fase 0..1); positivo faz o polegar;
+     * comemorando gesticula com as duas mãos (o corpo pula junto);
+     * pensando/ouvindo fica na pose base (a inclinação da cabeça
+     * mostra o estado).
+     */
+    public static Pose posePara(Gesto gesto, double fase, int lado) {
+        if (gesto == null) return Pose.BASE;
+        switch (gesto) {
+            case APONTANDO: return Pose.APONTAR;
+            case POSITIVO: return Pose.POSITIVO;
+            case COMEMORANDO: return Pose.EXPLICAR;
+            case EXPLICANDO:
+                return Math.sin(fase * Math.PI * 2) >= 0 ? Pose.EXPLICAR : Pose.BASE;
+            default: return Pose.BASE;
+        }
+    }
+
+    /**
+     * O sprite de apontar aponta para a direita da imagem; para
+     * apontar para a esquerda usa o sprite espelhado.
+     * lado: -1 ponto à direita do personagem, +1 à esquerda.
+     */
+    public static boolean espelhadoPara(Gesto gesto, int lado) {
+        return gesto == Gesto.APONTANDO && lado > 0;
     }
 
     /** Expressão/postura por estado: inclinação da cabeça e balanço. */

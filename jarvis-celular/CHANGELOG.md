@@ -7,6 +7,58 @@ aqui, em linguagem simples. O formato segue o
 são de 13/12/2026, construídas a partir dos testes reais do Rosielson no
 POCO M8 5G — cada versão corrige o que o teste anterior mostrou.
 
+## [2.2.0] — 2026-12-14
+
+### Adicionado
+- **Compartilhamento de tela em tempo real:** ele compartilha uma vez
+  (tela inteira) e o Mix acompanha continuamente para onde ele for —
+  trocar de aplicativo ou de aba não pede compartilhamento de novo.
+  A detecção de mudança é local (assinatura do quadro comparada no
+  aparelho, amostragem a cada ~2,5 s); só mudança relevante vai ao
+  Gemini para atualizar o contexto (aplicativo, tela, elementos).
+  Quadros nunca são salvos. Indicador "vendo sua tela" no personagem
+  enquanto ativo.
+- **Consciência de contexto:** o Mix sabe onde ele está e responde da
+  tela atual ("o que eu faço aqui?") sem pedir foto de novo; `ler_tela`
+  e copiar texto usam o quadro atual da sessão viva.
+- **Modo guiado:** "me acompanha aqui" liga o acompanhamento guiando —
+  comenta as trocas de tela ("você saiu do WhatsApp; agora você está
+  no Gerenciador de Anúncios") e se adapta. Fora do guiado, não fala
+  sozinho a cada troca. Comandos: "acompanha minha tela" / "olha
+  minha tela" liga; "para de olhar" encerra na hora.
+- **Tela sensível pausa a análise** e avisa (regra mantida); se o
+  Android encerrar a projeção, o Mix avisa falando e pede o
+  consentimento de novo uma vez. Função `acompanhar_tela` na Live.
+
+## [2.1.9] — 2026-12-14
+
+### Mudado
+- **Personagem desenhado:** o recorte de foto realista saiu; entrou o
+  personagem no estilo avatar 3D desenhado (mesmo rosto e roupa de
+  desenvolvedor do avatar da Mix), em pé e de frente — centro do
+  aplicativo, mini do topo, flutuante e ícone. Sprites por gesto
+  alinhados pela boca: braços de verdade do desenho (explicando no
+  ritmo das frases, apontando para os dois lados, polegar no
+  "pronto!", comemoração com pulo).
+- **Boca refinada:** menor, no ponto exato da boca (medido sobre o
+  sprite final), tom natural sem borrão, abertura proporcional à
+  fala com fechamento suave; parado/ouvindo fica a boca do desenho.
+  O mini do topo ganhou a mesma boca animada.
+- **Textos da identidade Mix:** "CONVERSA COM O MIX", "Toque no
+  personagem no topo para ligar", "VOZ DO MIX", "ATUALIZAÇÃO DO MIX"
+  e falas de confirmação sem "Jarvis"/"esfera" ("Jarvis" continua
+  aceito como apelido da palavra de ativação). `VERSAO_ATUAL`
+  corrigida (estava 2.1.6 na 2.1.8).
+
+### Corrigido
+- **Duplicação do personagem:** com o aplicativo na frente, o
+  flutuante não aparece mais (antes ficavam o grande e o flutuante
+  juntos). O flutuante só aparece fora do app: ao sair, o personagem
+  da tela estala e pula para fora e o flutuante pousa na outra tela;
+  ao voltar, ele pula de volta e o flutuante some. Nunca dois
+  personagens ao mesmo tempo. O pulo acontece na saída real do app
+  (inclusive pelo botão home/troca de aplicativo).
+
 ## [2.1.8] — 2026-12-13
 
 ### Mudado

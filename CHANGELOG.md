@@ -8,6 +8,21 @@ em [docs/DIARIO.md](docs/DIARIO.md).
 
 ## [Não publicado]
 
+### Adicionado (Mix no celular 2.1.9 e 2.2.0 — 2026-12-14)
+
+- **Mix 2.1.9:** personagem desenhado no estilo avatar 3D (saiu o
+  recorte de foto realista), boca refinada no ponto exato, gestos com
+  os braços do desenho (sprites alinhados pela boca), textos da
+  identidade Mix corrigidos e duplicação eliminada — com o app na
+  frente o flutuante não aparece; o pulo de saída acontece na saída
+  real do app. Detalhes em `jarvis-celular/CHANGELOG.md`.
+- **Mix 2.2.0:** compartilhamento de tela em tempo real — um único
+  consentimento mantém o acompanhamento para onde ele for, com
+  detecção local de mudança, consciência de contexto ("o que eu faço
+  aqui?" responde da tela atual), modo guiado que percebe trocas de
+  tela, pausa em tela sensível e "para de olhar" para encerrar.
+
+
 ### Adicionado (projeto do celular entra no repositório — 2026-12-13)
 
 - **Pasta `jarvis-celular/`**: o código-fonte completo do aplicativo do

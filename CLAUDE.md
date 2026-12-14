@@ -33,7 +33,7 @@ Este repositório guarda **dois projetos irmãos** do Rosielson:
 
 - **Raiz** — o Jarvis do PC (Windows, Python), descrito neste mapa.
 - **`jarvis-celular/`** — o **Mix do celular** (Android, Java; antes
-  chamado Jarvis — na 2.1.8 virou Mix, com o personagem do Rosielson como
+  chamado Jarvis — na 2.2.0 virou Mix, com o personagem do Rosielson como
   centro visual; o nome da pasta e do repositório ficaram os mesmos).
 
 Cada projeto tem seus três documentos (`CLAUDE.md`, `PENDENCIAS.md`,

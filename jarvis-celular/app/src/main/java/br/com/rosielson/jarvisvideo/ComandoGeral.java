@@ -19,7 +19,8 @@ public class ComandoGeral {
         ABRIR_APP, CHAMAR_MUSE, ENVIAR_MUSE, LER_RESPOSTA_MUSE,
         GITHUB_MUDANCAS, GITHUB_ATUALIZACOES, BUSCAR_WEB, CLIMA, NOTICIAS,
         CRIAR_LEMBRETE, LISTAR_LEMBRETES, CANCELAR_LEMBRETE, TIMER, ALARME,
-        LANTERNA, VOLUME, LER_ARQUIVO, LER_TELA, TRADUZIR_TELA, EXPLICAR_TELA, COMPARTILHAR_TEXTO,
+        LANTERNA, VOLUME, LER_ARQUIVO, LER_TELA, TRADUZIR_TELA, EXPLICAR_TELA, ACOMPANHAR_TELA,
+        PARAR_OLHAR_TELA, COMPARTILHAR_TEXTO,
         VERIFICAR_ATUALIZACAO, ATUALIZAR_APP, DESCONHECIDO
     }
 
@@ -214,6 +215,24 @@ public class ComandoGeral {
             r.acao = Acao.BUSCAR_WEB;
             r.texto = consulta;
             r.descricao = "Buscar na internet: " + consulta;
+            return r;
+        }
+
+        // --- Acompanhamento em tempo real (2.2.0) ---
+        AcompanhamentoTela.Comando comandoAcompanhamento =
+                AcompanhamentoTela.interpretar(fraseOriginal);
+        if (comandoAcompanhamento == AcompanhamentoTela.Comando.DESLIGAR) {
+            r.acao = Acao.PARAR_OLHAR_TELA;
+            r.descricao = "Parar de olhar a tela";
+            return r;
+        }
+        if (comandoAcompanhamento == AcompanhamentoTela.Comando.LIGAR
+                || comandoAcompanhamento == AcompanhamentoTela.Comando.LIGAR_GUIADO) {
+            r.acao = Acao.ACOMPANHAR_TELA;
+            r.texto = comandoAcompanhamento == AcompanhamentoTela.Comando.LIGAR_GUIADO
+                    ? "guiado" : "ligar";
+            r.descricao = comandoAcompanhamento == AcompanhamentoTela.Comando.LIGAR_GUIADO
+                    ? "Acompanhar a tela guiando" : "Acompanhar a tela em tempo real";
             return r;
         }
 

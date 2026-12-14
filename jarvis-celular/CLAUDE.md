@@ -19,7 +19,7 @@ virou **Mix** — o personagem do Rosielson (avatar de desenvolvedor em pé)
 mudou, para instalar por cima mantendo chaves e configurações). A palavra
 de ativação é "Mix"; "Jarvis" continua aceito como apelido.
 
-**Versão atual: 2.1.8** (versionCode 17). Android 10+ (minSdk 29), só
+**Versão atual: 2.2.0** (versionCode 19). Android 10+ (minSdk 29), só
 arm64-v8a (aparelho de teste: POCO M8 5G).
 
 **Relação com o projeto do PC:** são dois projetos irmãos neste repositório.
@@ -32,7 +32,7 @@ que vale para os dois deve ser espelhada nos dois mapas.
 **Documentos irmãos desta pasta:**
 
 - `PENDENCIAS.md` — o que falta fazer/testar no celular.
-- `CHANGELOG.md` — histórico de versões 1.0.0 → 2.1.8.
+- `CHANGELOG.md` — histórico de versões 1.0.0 → 2.2.0.
 - `README.md` — o que o aplicativo faz e como compilar.
 - `LIBS-E-RECURSOS.md` — bibliotecas e binários fora do snapshot de texto.
 
@@ -97,7 +97,8 @@ que vale para os dois deve ser espelhada nos dois mapas.
 | Arquivo | Papel |
 |---|---|
 | `ServicoBolha.java` | Serviço em primeiro plano (microfone) + janela flutuante (personagem ou bolinha) + **vigia** (monta/remonta/reposiciona; confirmação só com janela visível) + animações do personagem (boca, gestos, caminhada até o ponto, marcador, pulos e sons). |
-| `PersonagemFlutuante.java` | Lógica pura do personagem (2.1.8): tamanho por voz, parada ao lado do ponto sem cobrir, caminhada, boca por amplitude (envelope PCM/texto), expressões, gestos dos braços, arco do pulo/quique. |
+| `PersonagemFlutuante.java` | Lógica pura do personagem desenhado (2.1.9): tamanho por voz, parada ao lado do ponto sem cobrir, caminhada, boca refinada (ponto medido, zona morta, abertura suave), poses/sprites por gesto, arco do pulo/quique. |
+| `AcompanhamentoTela.java` | Tela em tempo real (2.2.0): comandos (ligar/guiado/parar), assinatura local do quadro e detecção de mudança, contexto atual (app/tela/elementos), frase de adaptação do modo guiado, pausa em tela sensível. |
 | `ApontarTela.java` | Apontar na tela (2.1.8): instrução JSON ao Gemini (resposta + coordenadas 0–1000 por passo), parser tolerante, tempo por frase. |
 | `VisaoPersonagem.java` | Desenhos do personagem: boca animada sobre o recorte, braços gesticulando, marcador luminoso com seta. |
 | `EstadoBolha.java` | Estado da bolinha + lógica pura da vigia (`acaoVigia`) + ponte Activity↔Serviço (sincronia e `janelaVisivel`). |

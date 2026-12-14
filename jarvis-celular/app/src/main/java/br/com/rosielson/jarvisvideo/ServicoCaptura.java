@@ -53,6 +53,23 @@ public class ServicoCaptura extends Service {
         default void aoModoProjecao(boolean telaInteira) {}
     }
 
+    /**
+     * Acompanhamento em tempo real (2.2.0): a projeção fica viva e o
+     * serviço avisa quando a tela muda de forma relevante (detecção
+     * local). Os retornos chegam na thread principal; quadros nunca
+     * são salvos.
+     */
+    public interface OuvinteContinuo {
+        /** A tela mudou de forma relevante: quadro atual para atualizar o contexto. */
+        void aoMudancaRelevante(byte[] jpeg);
+        /** O Android encerrou a projeção (o Mix avisa e pede o consentimento de novo). */
+        void aoProjecaoEncerrada();
+        /** Falha ao abrir a sessão contínua. */
+        void aoFalharContinuo(String motivo, String codigo);
+        /** Modo de projeção concedido: tela inteira ou só um aplicativo. */
+        default void aoModoProjecao(boolean telaInteira) {}
+    }
+
     private static final String CANAL = "captura_tela";
     private static final int ID_NOTIFICACAO = 7001;
     private static final long TIMEOUT_MS = 8000;
@@ -63,6 +80,18 @@ public class ServicoCaptura extends Service {
     private static volatile Ouvinte ouvintePendente;
     private static volatile int codigoPendente;
     private static volatile Intent dadosPendentes;
+
+    // Acompanhamento contínuo (2.2.0): sessão viva entre quadros.
+    private static volatile OuvinteContinuo ouvinteContinuoPendente;
+    private static volatile ServicoCaptura instanciaContinua;
+    private boolean modoContinuo = false;
+    private OuvinteContinuo ouvinteContinuo;
+    private int[] assinaturaReferencia;
+    private int mudancasSuavesSeguidas = 0;
+    private long ultimaAmostraMs = 0;
+    private long ultimaEntregaAnaliseMs = 0;
+    private Ouvinte pedidoQuadroAtual;
+    private long pedidoQuadroAtualMs = 0;
 
     private final Handler principal = new Handler(Looper.getMainLooper());
     private final AtomicBoolean entregue = new AtomicBoolean(false);
@@ -126,6 +155,10 @@ public class ServicoCaptura extends Service {
 
     /** Um quadro chegou: quadro preto (transição) espera o próximo; quadro real entrega. */
     private void aoQuadroDisponivel(ImageReader leitor) {
+        if (modoContinuo) {
+            aoQuadroContinuo(leitor);
+            return;
+        }
         if (entregue.get()) return;
         Image imagem = null;
         try {
@@ -148,6 +181,145 @@ public class ServicoCaptura extends Service {
                 try { imagem.close(); } catch (Throwable ignored) {}
             }
         }
+    }
+
+    /**
+     * Quadro do acompanhamento contínuo: amostragem leve (a cada
+     * ~2,5 s) com detecção local de mudança. Só mudança relevante
+     * vira JPEG para a análise de contexto; o resto morre aqui,
+     * sem sair do aparelho e sem ser salvo.
+     */
+    private void aoQuadroContinuo(ImageReader leitor) {
+        Image imagem = null;
+        try {
+            imagem = leitor.acquireLatestImage();
+            if (imagem == null) return;
+            long agora = System.currentTimeMillis();
+            boolean pedidoAtual = pedidoQuadroAtual != null;
+            if (!pedidoAtual && agora - ultimaAmostraMs < AcompanhamentoTela.INTERVALO_AMOSTRA_MS) {
+                return; // amostra cedo demais: fecha e espera a próxima
+            }
+            if (quadroPreto(imagem)) {
+                if (pedidoAtual && agora - pedidoQuadroAtualMs > 4000) {
+                    entregarQuadroAtual(null);
+                }
+                return; // transição: espera o próximo quadro
+            }
+            ultimaAmostraMs = agora;
+            Bitmap bitmap = bitmapDeImagem(imagem);
+            if (bitmap == null) return;
+            try {
+                if (pedidoAtual) {
+                    entregarQuadroAtual(jpegDeBitmap(bitmap));
+                    return;
+                }
+                int[] assinatura = assinaturaDeBitmap(bitmap);
+                double diferenca = AcompanhamentoTela.diferenca(assinaturaReferencia, assinatura);
+                if (diferenca >= AcompanhamentoTela.LIMIAR_MUDANCA_SUAVE
+                        && diferenca < AcompanhamentoTela.LIMIAR_MUDANCA) {
+                    mudancasSuavesSeguidas++;
+                } else if (diferenca < AcompanhamentoTela.LIMIAR_MUDANCA_SUAVE) {
+                    mudancasSuavesSeguidas = 0;
+                }
+                boolean relevante = assinaturaReferencia == null
+                        || AcompanhamentoTela.mudancaRelevante(diferenca, mudancasSuavesSeguidas);
+                if (!relevante) return;
+                if (!AcompanhamentoTela.podeAnalisar(agora, ultimaEntregaAnaliseMs)
+                        && assinaturaReferencia != null) {
+                    return; // segura a cota: a próxima amostra reavalia
+                }
+                byte[] jpeg = jpegDeBitmap(bitmap);
+                if (jpeg == null) return;
+                assinaturaReferencia = assinatura;
+                mudancasSuavesSeguidas = 0;
+                ultimaEntregaAnaliseMs = agora;
+                final OuvinteContinuo destino = ouvinteContinuo;
+                if (destino != null) {
+                    RegistroErros.evento(this, "acompanhamento",
+                            "mudança relevante detectada (dif="
+                                    + String.format(java.util.Locale.ROOT, "%.3f", diferenca)
+                                    + "); atualizando contexto");
+                    principal.post(() -> destino.aoMudancaRelevante(jpeg));
+                }
+            } finally {
+                bitmap.recycle();
+            }
+        } catch (Throwable t) {
+            RegistroErros.registrar(this, "acompanhamento: quadro", t);
+        } finally {
+            if (imagem != null) {
+                try { imagem.close(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /** Entrega o quadro pedido "agora" (pergunta sobre a tela atual). */
+    private void entregarQuadroAtual(byte[] jpeg) {
+        Ouvinte destino = pedidoQuadroAtual;
+        pedidoQuadroAtual = null;
+        if (destino == null) return;
+        principal.post(() -> {
+            if (jpeg != null) destino.aoCapturar(jpeg);
+            else destino.aoFalhar("a tela não respondeu a tempo",
+                    CapturaLogica.COD_TIMEOUT_QUADRO);
+        });
+    }
+
+    /** Assinatura pequena do quadro: tons de cinza 32x18 (só números). */
+    private int[] assinaturaDeBitmap(Bitmap bitmap) {
+        Bitmap pequeno = Bitmap.createScaledBitmap(bitmap,
+                AcompanhamentoTela.ASSINATURA_LARGURA,
+                AcompanhamentoTela.ASSINATURA_ALTURA, true);
+        int[] pixels = new int[AcompanhamentoTela.ASSINATURA_LARGURA
+                * AcompanhamentoTela.ASSINATURA_ALTURA];
+        pequeno.getPixels(pixels, 0, AcompanhamentoTela.ASSINATURA_LARGURA, 0, 0,
+                AcompanhamentoTela.ASSINATURA_LARGURA, AcompanhamentoTela.ASSINATURA_ALTURA);
+        if (pequeno != bitmap) pequeno.recycle();
+        int[] cinzas = new int[pixels.length];
+        for (int i = 0; i < pixels.length; i++) {
+            int p = pixels[i];
+            int r = (p >> 16) & 0xFF;
+            int g = (p >> 8) & 0xFF;
+            int b = p & 0xFF;
+            cinzas[i] = (r * 299 + g * 587 + b * 114) / 1000;
+        }
+        return AcompanhamentoTela.assinaturaDeCinzas(cinzas);
+    }
+
+    /** Bitmap do quadro (com o recorte do preenchimento da linha). */
+    private Bitmap bitmapDeImagem(Image imagem) {
+        Image.Plane plano = imagem.getPlanes()[0];
+        ByteBuffer buffer = plano.getBuffer();
+        int pixelStride = plano.getPixelStride();
+        int rowStride = plano.getRowStride();
+        int preenchimento = rowStride - pixelStride * larguraCaptura;
+        int larguraComPreenchimento = larguraCaptura
+                + (pixelStride > 0 ? preenchimento / pixelStride : 0);
+        Bitmap bitmap = Bitmap.createBitmap(larguraComPreenchimento, alturaCaptura,
+                Bitmap.Config.ARGB_8888);
+        bitmap.copyPixelsFromBuffer(buffer);
+        if (preenchimento > 0) {
+            Bitmap recortado = Bitmap.createBitmap(bitmap, 0, 0, larguraCaptura, alturaCaptura);
+            bitmap.recycle();
+            return recortado;
+        }
+        return bitmap;
+    }
+
+    /** JPEG do quadro para a análise (máx. 960 px no contínuo, 1280 no avulso). */
+    private byte[] jpegDeBitmap(Bitmap bitmap) {
+        int maximo = modoContinuo ? 960 : LARGURA_MAXIMA;
+        Bitmap finalBitmap = bitmap;
+        if (finalBitmap.getWidth() > maximo) {
+            int novaAltura = Math.max(1, Math.round(
+                    finalBitmap.getHeight() * (maximo / (float) finalBitmap.getWidth())));
+            finalBitmap = Bitmap.createScaledBitmap(bitmap, maximo, novaAltura, true);
+        }
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        boolean ok = finalBitmap.compress(Bitmap.CompressFormat.JPEG,
+                modoContinuo ? 70 : QUALIDADE_JPEG, bos);
+        if (finalBitmap != bitmap) finalBitmap.recycle();
+        return ok ? bos.toByteArray() : null;
     }
 
     /** Amostra 9 pontos do quadro: todos pretos = transição/conteúdo não desenhado. */
@@ -187,6 +359,16 @@ public class ServicoCaptura extends Service {
         @Override
         public void onStop() {
             // O sistema (ou o usuário, pelo aviso) encerrou a projeção.
+            if (modoContinuo) {
+                RegistroErros.evento(ServicoCaptura.this, "acompanhamento",
+                        "projeção encerrada pelo Android");
+                final OuvinteContinuo destino = ouvinteContinuo;
+                liberarRecursos();
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                if (destino != null) principal.post(destino::aoProjecaoEncerrada);
+                return;
+            }
             if (!entregue.get()) {
                 falhar("a leitura da tela foi interrompida",
                         CapturaLogica.COD_PROJECAO_ENCERRADA);
@@ -212,10 +394,14 @@ public class ServicoCaptura extends Service {
     private void avisarModo() {
         if (modoAvisado) return;
         modoAvisado = true;
+        final boolean inteira = !modoAppUnico;
         final Ouvinte destino = ouvinte;
         if (destino != null) {
-            final boolean inteira = !modoAppUnico;
             principal.post(() -> destino.aoModoProjecao(inteira));
+        }
+        final OuvinteContinuo destinoContinuo = ouvinteContinuo;
+        if (destinoContinuo != null) {
+            principal.post(() -> destinoContinuo.aoModoProjecao(inteira));
         }
     }
 
@@ -235,6 +421,16 @@ public class ServicoCaptura extends Service {
     /** Há token de captura guardado (próxima leitura sem diálogo)? */
     public static boolean temToken() {
         return dadosGuardados != null;
+    }
+
+    /** Inicia o acompanhamento usando o token guardado (consome o token). */
+    public static void iniciarAcompanhamentoComTokenGuardado(Activity atividade,
+                                                             OuvinteContinuo ouvinte) {
+        int codigo = codigoGuardado;
+        Intent dados = dadosGuardados;
+        codigoGuardado = 0;
+        dadosGuardados = null;
+        iniciarAcompanhamento(atividade, codigo, dados, ouvinte);
     }
 
     /** Captura usando o token guardado (consome o token). */
@@ -272,6 +468,60 @@ public class ServicoCaptura extends Service {
         }
     }
 
+    /**
+     * Inicia o acompanhamento em tempo real: um consentimento de
+     * tela inteira mantém a projeção viva; trocar de aplicativo ou
+     * de aba não pede novo compartilhamento.
+     */
+    public static void iniciarAcompanhamento(Activity atividade, int codigoResultado,
+                                             Intent dados, OuvinteContinuo ouvinte) {
+        if (ouvinte == null) return;
+        if (atividade == null || dados == null) {
+            ouvinte.aoFalharContinuo("permissão de leitura da tela não concedida",
+                    CapturaLogica.COD_SEM_PERMISSAO);
+            return;
+        }
+        ouvinteContinuoPendente = ouvinte;
+        codigoPendente = codigoResultado;
+        dadosPendentes = dados;
+        try {
+            Intent servico = new Intent(atividade, ServicoCaptura.class);
+            atividade.startForegroundService(servico);
+        } catch (Throwable t) {
+            ouvinteContinuoPendente = null;
+            dadosPendentes = null;
+            RegistroErros.registrar(atividade, "acompanhamento: iniciar serviço", t);
+            ouvinte.aoFalharContinuo("não consegui iniciar o acompanhamento da tela",
+                    CapturaLogica.COD_SERVICO);
+        }
+    }
+
+    /** O acompanhamento em tempo real está ativo? */
+    public static boolean acompanhamentoAtivo() {
+        ServicoCaptura instancia = instanciaContinua;
+        return instancia != null && instancia.modoContinuo && instancia.projecao != null;
+    }
+
+    /** Encerra o acompanhamento na hora ("para de olhar"). */
+    public static void pararAcompanhamento() {
+        ServicoCaptura instancia = instanciaContinua;
+        if (instancia != null) instancia.encerrar();
+    }
+
+    /** Quadro atual da sessão contínua (pergunta sobre a tela de agora). */
+    public static void capturarAgora(Ouvinte ouvinte) {
+        ServicoCaptura instancia = instanciaContinua;
+        if (instancia == null || !instancia.modoContinuo || instancia.projecao == null) {
+            if (ouvinte != null) {
+                ouvinte.aoFalhar("o acompanhamento da tela não está ativo",
+                        CapturaLogica.COD_PROJECAO_ENCERRADA);
+            }
+            return;
+        }
+        instancia.pedidoQuadroAtual = ouvinte;
+        instancia.pedidoQuadroAtualMs = System.currentTimeMillis();
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -280,9 +530,12 @@ public class ServicoCaptura extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         ouvinte = ouvintePendente;
+        ouvinteContinuo = ouvinteContinuoPendente;
+        modoContinuo = ouvinteContinuo != null;
         int codigo = codigoPendente;
         Intent dados = dadosPendentes;
         ouvintePendente = null;
+        ouvinteContinuoPendente = null;
         dadosPendentes = null;
 
         try {
@@ -292,10 +545,11 @@ public class ServicoCaptura extends Service {
             startForeground(ID_NOTIFICACAO, montarNotificacao(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
 
-            if (ouvinte == null || dados == null) {
+            if ((ouvinte == null && ouvinteContinuo == null) || dados == null) {
                 stopSelf();
                 return START_NOT_STICKY;
             }
+            if (modoContinuo) instanciaContinua = this;
 
             MediaProjectionManager gerente =
                     (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -304,12 +558,21 @@ public class ServicoCaptura extends Service {
             } catch (SecurityException se) {
                 // Android 14+: token de consentimento já usado/expirado.
                 RegistroErros.registrar(this, "captura: getMediaProjection", se);
-                falhar("a permissão de tela venceu", CapturaLogica.COD_TOKEN_INVALIDO);
+                if (modoContinuo) {
+                    falharContinuo("a permissão de tela venceu", CapturaLogica.COD_TOKEN_INVALIDO);
+                } else {
+                    falhar("a permissão de tela venceu", CapturaLogica.COD_TOKEN_INVALIDO);
+                }
                 return START_NOT_STICKY;
             }
             if (projecao == null) {
-                falhar("o Android não liberou a leitura da tela",
-                        CapturaLogica.COD_TOKEN_INVALIDO);
+                if (modoContinuo) {
+                    falharContinuo("o Android não liberou a leitura da tela",
+                            CapturaLogica.COD_TOKEN_INVALIDO);
+                } else {
+                    falhar("o Android não liberou a leitura da tela",
+                            CapturaLogica.COD_TOKEN_INVALIDO);
+                }
                 return START_NOT_STICKY;
             }
             // Android 14 exige o callback registrado antes do VirtualDisplay.
@@ -329,8 +592,22 @@ public class ServicoCaptura extends Service {
             inicioCapturaMs = System.currentTimeMillis();
 
             if (!criarVirtualDisplay(densidade, 1) && !criarVirtualDisplay(densidade, 2)) {
-                falhar("o Android não abriu a captura", CapturaLogica.COD_VD_FALHOU);
+                if (modoContinuo) {
+                    falharContinuo("o Android não abriu a captura", CapturaLogica.COD_VD_FALHOU);
+                } else {
+                    falhar("o Android não abriu a captura", CapturaLogica.COD_VD_FALHOU);
+                }
                 return START_NOT_STICKY;
+            }
+
+            if (modoContinuo) {
+                // Sessão viva: sem prazo de quadro único; a amostragem
+                // leve roda no ouvinte de quadros (2,5 s + mudança local).
+                avisarModo();
+                RegistroErros.evento(this, "acompanhamento",
+                        "sessão de tela em tempo real iniciada (tela inteira="
+                                + !modoAppUnico + ")");
+                return START_STICKY;
             }
 
             aoEsgotarTempo = () -> falhar("a tela não respondeu a tempo",
@@ -345,6 +622,12 @@ public class ServicoCaptura extends Service {
 
     @Override
     public void onDestroy() {
+        if (instanciaContinua == this) instanciaContinua = null;
+        if (modoContinuo) {
+            liberarRecursos();
+            super.onDestroy();
+            return;
+        }
         if (!entregue.get() && ouvinte != null) {
             // Serviço encerrado antes do quadro chegar.
             entregue.set(true);
@@ -359,35 +642,12 @@ public class ServicoCaptura extends Service {
     // ---------- conversão do quadro ----------
 
     private byte[] converterParaJpeg(Image imagem) {
-        Image.Plane plano = imagem.getPlanes()[0];
-        ByteBuffer buffer = plano.getBuffer();
-        int pixelStride = plano.getPixelStride();
-        int rowStride = plano.getRowStride();
-        // A linha pode ter preenchimento no fim (rowStride > pixelStride * largura).
-        int preenchimento = rowStride - pixelStride * larguraCaptura;
-        int larguraComPreenchimento = larguraCaptura + (pixelStride > 0 ? preenchimento / pixelStride : 0);
-
-        Bitmap bitmap = Bitmap.createBitmap(larguraComPreenchimento, alturaCaptura, Bitmap.Config.ARGB_8888);
+        Bitmap bitmap = bitmapDeImagem(imagem);
+        if (bitmap == null) return null;
         try {
-            bitmap.copyPixelsFromBuffer(buffer);
-            Bitmap recortado = bitmap;
-            if (preenchimento > 0) {
-                recortado = Bitmap.createBitmap(bitmap, 0, 0, larguraCaptura, alturaCaptura);
-            }
-            Bitmap finalBitmap = recortado;
-            if (finalBitmap.getWidth() > LARGURA_MAXIMA) {
-                int novaAltura = Math.max(1,
-                        Math.round(finalBitmap.getHeight() * (LARGURA_MAXIMA / (float) finalBitmap.getWidth())));
-                Bitmap reduzido = Bitmap.createScaledBitmap(finalBitmap, LARGURA_MAXIMA, novaAltura, true);
-                if (reduzido != finalBitmap) finalBitmap.recycle();
-                finalBitmap = reduzido;
-            }
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            boolean ok = finalBitmap.compress(Bitmap.CompressFormat.JPEG, QUALIDADE_JPEG, bos);
-            finalBitmap.recycle();
-            return ok ? bos.toByteArray() : null;
+            return jpegDeBitmap(bitmap);
         } finally {
-            if (!bitmap.isRecycled()) bitmap.recycle();
+            bitmap.recycle();
         }
     }
 
@@ -419,9 +679,18 @@ public class ServicoCaptura extends Service {
     }
 
     private void encerrar() {
+        if (instanciaContinua == this) instanciaContinua = null;
         liberarRecursos();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
+    }
+
+    private void falharContinuo(String motivo, String codigo) {
+        RegistroErros.evento(this, "acompanhamento",
+                "falhou etapa=inicio codigo=" + codigo + " motivo=" + motivo);
+        final OuvinteContinuo destino = ouvinteContinuo;
+        if (destino != null) principal.post(() -> destino.aoFalharContinuo(motivo, codigo));
+        encerrar();
     }
 
     private void liberarRecursos() {
@@ -464,8 +733,10 @@ public class ServicoCaptura extends Service {
     private Notification montarNotificacao() {
         return new Notification.Builder(this, CANAL)
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Mix está lendo a tela")
-                .setContentText("Capturando a tela uma única vez…")
+                .setContentTitle(modoContinuo ? "Mix está vendo sua tela" : "Mix está lendo a tela")
+                .setContentText(modoContinuo
+                        ? "Acompanhamento em tempo real ativo. Diga \"para de olhar\" para encerrar."
+                        : "Capturando a tela uma única vez…")
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .build();

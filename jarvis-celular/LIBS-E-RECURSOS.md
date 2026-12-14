@@ -35,7 +35,12 @@ utilização e confere a integridade antes de abrir.
 | Arquivo | O que é | SHA-256 |
 |---|---|---|
 | `app/src/main/assets/fonte-legenda.ttf` | Fonte das legendas queimadas no vídeo | `5c1247acef7f2b8522a31742c76d6adcb5569bacc0be7ceaa4dc39dd252ce895` |
-| `app/src/main/assets/personagem.png` | Personagem do Mix em pé, fundo transparente (304×900; gerado do avatar do Rosielson e recortado) | `36aa843a744933a7bd7dca6742dd2470e9eef9dbb81b8b983d1f3b26b228ae60` |
+| `app/src/main/assets/personagem.png` | Personagem desenhado (avatar 3D) em pé, fundo transparente (580×866; gerado do avatar do Rosielson, fundo verde removido, alinhado pela boca) | `0c76db7bd173f7dd8ef83b77e5ccfe1549698a1fa66ecaf950cbcc9f8a9f90a3` |
+| `app/src/main/assets/personagem_apontar.png` | Sprite apontando (braço estendido para a direita) | `1c5e2123a056c1145fc915f031bcacfe2e04de3f822ef837580a451643a18eaa` |
+| `app/src/main/assets/personagem_apontar_esq.png` | Sprite apontando espelhado (para a esquerda) | `78a59a81225439af76175e09100fd18791b02e1c3c9d51f32beb621b2fa233f7` |
+| `app/src/main/assets/personagem_explicar.png` | Sprite gesticulando (explicando) | `60ab34e9abc5712fcfd25cdacc0fd2835ba9f74c988933c997db39fbae32b18f` |
+| `app/src/main/assets/personagem_positivo.png` | Sprite com polegar para cima ("pronto!") | `e01d10b62a3f98eb6a2051152d956d2bf7baa38843222efb82bc76618804816d` |
+| `app/src/main/res/mipmap-*/ic_launcher.png` + `drawable-nodpi/ic_launcher_foreground.png` | Ícone com o personagem desenhado (cabeça/ombros sobre fundo escuro com anel ciano) | xxxhdpi `bd5f6fc8dca0b8bcf36e027dd58999bf3e1921340e7a3a4780573abce861c9d9` · foreground `8b6d2d7091f340d3664c671cd27e550f60845f4dfabfdde6b2804bd0c2cbb63c` |
 | `app/src/main/res/raw/estalo.wav` | Som discreto do estalo de dedos (entrada no modo flutuante) | `29d97eeb0b727c538e1794cc6b40009552354062ff1c30f1d6044e161079bfc7` |
 | `app/src/main/res/raw/pulo.wav` | Som discreto do pulo/pouso do personagem | `af1a6fe03d5dde86d6368b4b46579bb3c5638dd91fe384b26d051f5e4d4d88d4` |
 | `app/src/main/res/mipmap-mdpi/ic_launcher.png` | Ícone do Mix (personagem) | ver xxxhdpi (mesma arte, tamanhos gerados) |

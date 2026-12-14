@@ -190,7 +190,7 @@ public final class ConfiguracaoVoz {
 
     /** Fala de espera enquanto a bolinha é colocada na tela (antes da confirmação). */
     public static String ativandoBolha() {
-        return "Um instante, Rosielson, estou colocando a bolinha na tela.";
+        return "Um instante, Rosielson, estou pulando para o modo flutuante.";
     }
 
     /**
@@ -198,7 +198,7 @@ public final class ConfiguracaoVoz {
      * sai do aplicativo — diz a verdade e aponta o próximo passo.
      */
     public static String falhaBolhaNaoApareceu() {
-        return "Rosielson, a bolinha não apareceu na tela, então não vou fingir que "
+        return "Rosielson, o personagem flutuante não apareceu na tela, então não vou fingir que "
                 + "ativei o modo flutuante. Fica aqui no aplicativo comigo e tenta de "
                 + "novo falando \"ativa o modo flutuante\". Se continuar assim, me manda "
                 + "o registro de erros que eu vejo o motivo exato.";
@@ -208,18 +208,18 @@ public final class ConfiguracaoVoz {
     public static String confirmacaoBolha(AcaoBolha acao) {
         switch (acao) {
             case ATIVAR_E_SAIR:
-                return "Pronto, estou no modo flutuante, Rosielson. Pode abrir o que quiser "
-                        + "que eu continuo ouvindo — o microfone fica aberto enquanto a bolinha "
-                        + "estiver visível.";
+                return "Pronto, pulei para o modo flutuante, Rosielson. Pode abrir o que quiser "
+                        + "que eu continuo ouvindo — o microfone fica aberto enquanto eu "
+                        + "estiver visível na tela.";
             case JA_ATIVA_SAIR:
                 return "Já estou no modo flutuante, Rosielson.";
             case PEDIR_PERMISSAO:
-                return "Para a bolinha aparecer sobre os outros aplicativos, o Android pede "
+                return "Para eu aparecer sobre os outros aplicativos, o Android pede "
                         + "uma permissão. Posso abrir a tela da permissão? Diz sim que eu abro "
                         + "direto nela.";
             case DESATIVAR:
             default:
-                return "Bolinha desligada, Rosielson. O microfone fecha quando você sair do aplicativo.";
+                return "Modo flutuante desligado, Rosielson. O microfone fecha quando você sair do aplicativo.";
         }
     }
 

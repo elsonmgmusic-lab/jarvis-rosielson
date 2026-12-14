@@ -85,7 +85,10 @@ public class ServicoBolha extends Service {
     private FrameLayout corpoPersonagem;
     private ImageView imagemPersonagem;
     private VisaoPersonagem.BocaView bocaPersonagem;
-    private VisaoPersonagem.BracosView bracosPersonagem;
+    private PersonagemFlutuante.Pose poseAtual = PersonagemFlutuante.Pose.BASE;
+    private boolean espelhadoAtual = false;
+    private android.widget.TextView seloOlhando;
+    private boolean seloOlhandoVisivel = false;
     private double aberturaBocaAtual = 0;
     private long inicioAnimacaoMs = 0;
     private ValueAnimator animadorPulo;
@@ -320,9 +323,12 @@ public class ServicoBolha extends Service {
      */
     private void sincronizarBolha(String origem) {
         boolean permissao = permissaoConcedida(this);
+        // 2.1.9: com o aplicativo na frente o flutuante NÃO aparece
+        // (quem aparece é o personagem da tela principal) — nunca
+        // dois personagens ao mesmo tempo.
         boolean deveMostrar = EstadoBolha.deveMostrarBolha(
-                true, EstadoBolha.flutuanteHabilitado(), permissao)
-                && !EstadoBolha.ocultarNoApp();
+                true, EstadoBolha.flutuanteHabilitado(), permissao,
+                EstadoBolha.appEmPrimeiroPlano());
         boolean temJanela = bolha != null && bolhaMontada;
         boolean anexada = bolha != null && bolha.isAttachedToWindow();
         boolean visivel = bolha != null && bolha.getVisibility() == View.VISIBLE;
@@ -422,14 +428,13 @@ public class ServicoBolha extends Service {
         boolean personagem = EstadoBolha.estiloPersonagem() && bitmap != null;
         if (EstadoBolha.estiloPersonagem() && bitmap == null) {
             RegistroErros.evento(this, "bolha",
-                    "personagem pedido, mas a imagem não está no build: usando a esfera");
+                    "personagem pedido, mas a imagem não está no build: usando a bolinha");
         }
         FrameLayout nova = new FrameLayout(this);
         OrbView novaEsfera = null;
         FrameLayout novoCorpo = null;
         ImageView novaImagem = null;
         VisaoPersonagem.BocaView novaBoca = null;
-        VisaoPersonagem.BracosView novaBracos = null;
         int largura;
         int altura;
         if (personagem) {
@@ -441,12 +446,31 @@ public class ServicoBolha extends Service {
             novaImagem.setScaleType(ImageView.ScaleType.FIT_XY);
             novoCorpo.addView(novaImagem, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            novaBracos = new VisaoPersonagem.BracosView(this);
-            novoCorpo.addView(novaBracos, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            // 2.1.9: os braços são os do próprio desenho (sprites por
+            // gesto); por cima só a boca animada.
             novaBoca = new VisaoPersonagem.BocaView(this);
             novoCorpo.addView(novaBoca, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            // Indicador visível do acompanhamento em tempo real (2.2.0).
+            seloOlhando = new android.widget.TextView(this);
+            seloOlhando.setText("👁 vendo sua tela");
+            seloOlhando.setTextSize(9);
+            seloOlhando.setTextColor(0xFFFFFFFF);
+            seloOlhando.setGravity(Gravity.CENTER);
+            GradientDrawable fundoSelo = new GradientDrawable();
+            fundoSelo.setShape(GradientDrawable.RECTANGLE);
+            fundoSelo.setCornerRadius(dp(10));
+            fundoSelo.setColor(0xCC0B3D2E);
+            fundoSelo.setStroke(dp(1), 0xFF2EE6A8);
+            seloOlhando.setBackground(fundoSelo);
+            seloOlhando.setPadding(dp(6), dp(2), dp(6), dp(2));
+            FrameLayout.LayoutParams lpSelo = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            lpSelo.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            seloOlhando.setLayoutParams(lpSelo);
+            seloOlhando.setVisibility(EstadoBolha.acompanhandoTela() ? View.VISIBLE : View.GONE);
+            seloOlhandoVisivel = EstadoBolha.acompanhandoTela();
+            novoCorpo.addView(seloOlhando);
             nova.addView(novoCorpo, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             nova.setElevation(dp(8));
@@ -497,7 +521,6 @@ public class ServicoBolha extends Service {
             corpoPersonagem = null;
             imagemPersonagem = null;
             bocaPersonagem = null;
-            bracosPersonagem = null;
             parametros = null;
             bolhaMontada = false;
             EstadoBolha.definirJanelaVisivel(false);
@@ -508,7 +531,8 @@ public class ServicoBolha extends Service {
         corpoPersonagem = novoCorpo;
         imagemPersonagem = novaImagem;
         bocaPersonagem = novaBoca;
-        bracosPersonagem = novaBracos;
+        poseAtual = PersonagemFlutuante.Pose.BASE;
+        espelhadoAtual = false;
         visualPersonagem = personagem;
         alturaPersonagemAtualDp = personagem ? EstadoBolha.alturaPersonagemDp() : 0;
         larguraJanela = largura;
@@ -544,6 +568,31 @@ public class ServicoBolha extends Service {
         return bitmapPersonagemCache;
     }
 
+    /** Sprites por pose (2.1.9): os braços desenhados de verdade. */
+    private final java.util.Map<String, Bitmap> spritesCache = new java.util.HashMap<>();
+
+    private Bitmap bitmapPose(PersonagemFlutuante.Pose pose, boolean espelhado) {
+        String arquivo;
+        switch (pose) {
+            case APONTAR:
+                arquivo = espelhado ? "personagem_apontar_esq.png" : "personagem_apontar.png";
+                break;
+            case EXPLICAR: arquivo = "personagem_explicar.png"; break;
+            case POSITIVO: arquivo = "personagem_positivo.png"; break;
+            default: arquivo = "personagem.png"; break;
+        }
+        Bitmap pronto = spritesCache.get(arquivo);
+        if (pronto != null) return pronto;
+        try (java.io.InputStream entrada = getAssets().open(arquivo)) {
+            pronto = BitmapFactory.decodeStream(entrada);
+        } catch (Exception e) {
+            pronto = null;
+        }
+        if (pronto == null) pronto = bitmapPersonagem();
+        if (pronto != null) spritesCache.put(arquivo, pronto);
+        return pronto;
+    }
+
     /** A imagem do personagem está disponível neste build? */
     public static boolean personagemDisponivel(Context contexto) {
         try (java.io.InputStream entrada = contexto.getAssets().open("personagem.png")) {
@@ -562,7 +611,7 @@ public class ServicoBolha extends Service {
         corpoPersonagem = null;
         imagemPersonagem = null;
         bocaPersonagem = null;
-        bracosPersonagem = null;
+        seloOlhando = null;
         parametros = null;
         bolhaMontada = false;
         ciclosSemLayout = 0;
@@ -591,6 +640,10 @@ public class ServicoBolha extends Service {
 
     private void animarQuadro() {
         if (esfera != null) esfera.definirNivelMic(EstadoBolha.nivelMic());
+        if (seloOlhando != null && EstadoBolha.acompanhandoTela() != seloOlhandoVisivel) {
+            seloOlhandoVisivel = EstadoBolha.acompanhandoTela();
+            seloOlhando.setVisibility(seloOlhandoVisivel ? View.VISIBLE : View.GONE);
+        }
         if (marcador != null && marcadorMontado) {
             marcador.avancarPulso((System.currentTimeMillis() % 1200) / 1200.0);
         }
@@ -619,12 +672,22 @@ public class ServicoBolha extends Service {
         double amplitude = expressao.bocaAtiva ? EstadoBolha.amplitudeFala() : 0;
         aberturaBocaAtual = PersonagemFlutuante.aberturaBoca(amplitude, aberturaBocaAtual);
         if (bocaPersonagem != null) bocaPersonagem.definirAbertura(aberturaBocaAtual);
-        // gestos dos braços acompanhando a fala/estado (2.1.8)
-        if (bracosPersonagem != null) {
+        // Gestos com os braços do desenho (2.1.9): troca o sprite
+        // conforme o gesto — explicando alterna no ritmo das frases.
+        if (imagemPersonagem != null) {
             PersonagemFlutuante.Gesto gesto = PersonagemFlutuante.gestoPara(
                     estado, apontando, EstadoBolha.gestoEspecial());
             double fase = (t * 1.3) % 1.0;
-            bracosPersonagem.definirGesto(gesto, fase, ladoApontamento);
+            PersonagemFlutuante.Pose pose =
+                    PersonagemFlutuante.posePara(gesto, fase, ladoApontamento);
+            boolean espelhado = PersonagemFlutuante.espelhadoPara(gesto, ladoApontamento);
+            if (pose != poseAtual || espelhado != espelhadoAtual) {
+                Bitmap sprite = bitmapPose(pose, espelhado);
+                if (sprite != null) imagemPersonagem.setImageBitmap(sprite);
+                if (bocaPersonagem != null) bocaPersonagem.definirEspelhado(espelhado);
+                poseAtual = pose;
+                espelhadoAtual = espelhado;
+            }
             if (gesto == PersonagemFlutuante.Gesto.COMEMORANDO && !andando) {
                 corpoPersonagem.setTranslationY(
                         (float) (-Math.abs(Math.sin(t * Math.PI * 3)) * dp(6)));
@@ -990,8 +1053,8 @@ public class ServicoBolha extends Service {
                     if (!longoDisparado && EstadoBolha.ehToque(duracao, desloc, dp(12))) {
                         // pulo de volta para dentro do aplicativo
                         animarVoltaAoApp(() -> {
-                            EstadoBolha.definirOcultarNoApp(true);
-                            sincronizarBolha("voltou para o aplicativo");
+                            // 2.1.9: ao abrir, o app vai para a frente e
+                            // a sincronia remove o flutuante (pulo de volta).
                             abrirMix();
                         });
                     } else if (desloc > dp(12)) {

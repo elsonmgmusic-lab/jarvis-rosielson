@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
     private static final int COD_NOTIFICACOES = 22;
 
     /** Versão desta entrega (comparada com a release do GitHub na auto-atualização). */
-    private static final String VERSAO_ATUAL = "2.1.6";
+    private static final String VERSAO_ATUAL = "2.2.0";
 
     private Editor editor;
     private VozLegenda vozLegenda;
@@ -94,7 +94,12 @@ public class MainActivity extends Activity {
     // Personagem na tela principal (2.1.8): substitui a esfera no centro.
     private FrameLayout corpoTela;
     private VisaoPersonagem.BocaView bocaTela;
-    private VisaoPersonagem.BracosView bracosTela;
+    private VisaoPersonagem.BocaView bocaTopo;
+    private android.widget.ImageView imagemTopo;
+    private android.widget.ImageView imagemTelaPersonagem;
+    private PersonagemFlutuante.Pose poseTelaAtual = PersonagemFlutuante.Pose.BASE;
+    private final java.util.Map<String, android.graphics.Bitmap> spritesTela =
+            new java.util.HashMap<>();
     private EstadoBolha.Estado estadoTela = EstadoBolha.Estado.DESLIGADO;
     private double aberturaBocaTela = 0;
     private long inicioAnimacaoTelaMs = 0;
@@ -364,7 +369,7 @@ public class MainActivity extends Activity {
         String modo;
         if (chave != null && foto.podeTentar()) {
             modo = naAbertura
-                    ? "Inteligência completa pronta, Rosielson. Toque na esfera no topo para falar comigo "
+                    ? "Inteligência completa pronta, Rosielson. Toque no personagem no topo para falar comigo "
                             + "igual ao Mix do computador."
                     : "Inteligência completa ligada.";
             RegistroErros.evento(this, "modo", "inteligência completa disponível (chave + rede tentável: "
@@ -464,13 +469,23 @@ public class MainActivity extends Activity {
             // Mini personagem no botão do topo (2.1.8): o mesmo recorte.
             android.graphics.Bitmap mini = carregarBitmapPersonagemTela();
             if (mini != null) {
-                android.widget.ImageView imagemTopo = new android.widget.ImageView(this);
+                // Mini personagem com a mesma boca animada (2.1.9):
+                // caixa na proporção do sprite, imagem + boca por cima.
+                FrameLayout caixaMini = new FrameLayout(this);
+                int alturaMini = dp(56);
+                FrameLayout.LayoutParams lpCaixaMini = new FrameLayout.LayoutParams(
+                        PersonagemFlutuante.larguraParaAltura(alturaMini), alturaMini);
+                lpCaixaMini.gravity = Gravity.CENTER;
+                caixaMini.setLayoutParams(lpCaixaMini);
+                imagemTopo = new android.widget.ImageView(this);
                 imagemTopo.setImageBitmap(mini);
-                imagemTopo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-                FrameLayout.LayoutParams lpMini = new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-                lpMini.setMargins(dp(4), dp(4), dp(4), dp(4));
-                botaoTopo.addView(imagemTopo, lpMini);
+                imagemTopo.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                caixaMini.addView(imagemTopo, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                bocaTopo = new VisaoPersonagem.BocaView(this);
+                caixaMini.addView(bocaTopo, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                botaoTopo.addView(caixaMini);
             } else {
                 orbTopo = new OrbView(this);
                 FrameLayout.LayoutParams lpOrbTopo = new FrameLayout.LayoutParams(
@@ -501,14 +516,12 @@ public class MainActivity extends Activity {
             android.graphics.Bitmap bitmapTela = carregarBitmapPersonagemTela();
             if (bitmapTela != null) {
                 corpoTela = new FrameLayout(this);
-                android.widget.ImageView imagemTela = new android.widget.ImageView(this);
-                imagemTela.setImageBitmap(bitmapTela);
-                imagemTela.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
-                corpoTela.addView(imagemTela, new FrameLayout.LayoutParams(
+                imagemTelaPersonagem = new android.widget.ImageView(this);
+                imagemTelaPersonagem.setImageBitmap(bitmapTela);
+                imagemTelaPersonagem.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                corpoTela.addView(imagemTelaPersonagem, new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-                bracosTela = new VisaoPersonagem.BracosView(this);
-                corpoTela.addView(bracosTela, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                // 2.1.9: os braços são os do desenho (sprites por gesto).
                 bocaTela = new VisaoPersonagem.BocaView(this);
                 corpoTela.addView(bocaTela, new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -618,12 +631,12 @@ public class MainActivity extends Activity {
                 13, "#8FA3BF", false));
 
         // ----- modo conversa contínua (painel de vidro estilo PC) -----
-        LinearLayout painelConversa = painel(raiz, "CONVERSA COM O JARVIS");
+        LinearLayout painelConversa = painel(raiz, "CONVERSA COM O MIX");
 
         // 2.1.4: sem botão grande de ligar — quem liga é a esfera no topo.
-        painelConversa.addView(texto("Toque na esfera no topo para ligar: o microfone abre e "
-                + "a conversa começa, igual ao Mix do computador. "
-                + "Edição só roda depois do seu \"sim\". Para parar de ouvir, diga \"para de ouvir\".",
+        painelConversa.addView(texto("Toque no personagem no topo para ligar: o microfone abre "
+                + "e a conversa começa. Edição só roda depois do seu \"sim\". "
+                + "Para parar de ouvir, diga \"para de ouvir\".",
                 13, "#8FA3BF", false));
         estadoLive = texto("", 14, "#FFB23F", true);
         LinearLayout.LayoutParams lpLive = new LinearLayout.LayoutParams(
@@ -650,7 +663,7 @@ public class MainActivity extends Activity {
 
         // Apertar-para-falar saiu da tela (2.1.3): a conversa cobre tudo.
         // O botão continua existindo para o código de estado, fora do layout.
-        botaoFalar = botao("🎤  FALAR COM O JARVIS", "#8B7CFF", v -> pedirPorVoz());
+        botaoFalar = botao("🎤  FALAR COM O MIX", "#8B7CFF", v -> pedirPorVoz());
 
         opcaoNome = new CheckBox(this);
         opcaoNome.setText("Só responder quando eu chamar \"Mix\"");
@@ -680,7 +693,7 @@ public class MainActivity extends Activity {
         containerConfig.setVisibility(View.GONE);
         raiz.addView(containerConfig);
 
-        LinearLayout painelAjuda = painel(containerConfig, "O QUE O JARVIS SABE FAZER");
+        LinearLayout painelAjuda = painel(containerConfig, "O QUE O MIX SABE FAZER");
         painelAjuda.addView(texto(
                 "Tudo por voz — é só tocar em CONVERSAR e pedir:\n"
                 + "• Conversa: \"você tá me ouvindo?\", \"que horas são?\", \"oi, tudo bem?\", \"bora fazer um serviço\"\n"
@@ -692,6 +705,7 @@ public class MainActivity extends Activity {
                 + "• Rotina: \"abre o Instagram\", \"me lembra amanhã às 9 de postar o story\", "
                 + "\"busca o preço do monitor\", \"como tá o clima?\", \"liga a lanterna\"\n"
                 + "• Leitura: \"lê esse arquivo\", \"lê o que tá na tela\"\n"
+                + "• Tela em tempo real: \"acompanha minha tela\", \"me acompanha aqui\", \"para de olhar\"\n"
                 + "• Mix: \"se atualiza\", \"para de ouvir\", \"não perturbe\"\n"
                 + "• Configurações por voz: \"ativa o modo flutuante\", \"desliga a bolinha\", "
                 + "\"aumenta sua voz\", \"troca sua voz pra Charon\", \"liga o modo não perturbe\"\n"
@@ -699,7 +713,7 @@ public class MainActivity extends Activity {
                 14, "#E6F1FF", false));
 
         // ----- voz do Mix do PC -----
-        LinearLayout painelVoz = painel(containerConfig, "VOZ DO JARVIS");
+        LinearLayout painelVoz = painel(containerConfig, "VOZ DO MIX");
         estadoVoz = texto("", 15, "#FFB23F", true);
         painelVoz.addView(estadoVoz);
         painelVoz.addView(texto("A mesma voz do Mix do computador (Charon, do Google). "
@@ -820,7 +834,7 @@ public class MainActivity extends Activity {
             atualizarBotaoBolha();
             mostrarStatus(personagem
                     ? "Personagem flutuante ligado: ele aparece no modo flutuante."
-                    : "Bolinha flutuante ligada: a esfera volta no modo flutuante.");
+                    : "Bolinha flutuante ligada: a bolinha volta no modo flutuante.");
         });
         painelBolha.addView(botaoPersonagem);
         LinearLayout linhaTamanho = new LinearLayout(this);
@@ -1033,7 +1047,7 @@ public class MainActivity extends Activity {
                 13, "#8FA3BF", false));
 
         // ----- atualização do aplicativo -----
-        LinearLayout painelAtualizacao = painel(containerConfig, "ATUALIZAÇÃO DO JARVIS");
+        LinearLayout painelAtualizacao = painel(containerConfig, "ATUALIZAÇÃO DO MIX");
         estadoAtualizacao = texto("Versão atual: " + VERSAO_ATUAL + ".", 15, "#FFB23F", true);
         painelAtualizacao.addView(estadoAtualizacao);
         painelAtualizacao.addView(botao("🔄  Verificar atualização", "#38E1FF",
@@ -1515,6 +1529,14 @@ public class MainActivity extends Activity {
             if (resultCode == RESULT_OK && data != null) {
                 RegistroErros.evento(this, "captura",
                         "consentimento de tela concedido (etapa=consentimento codigo=OK)");
+                if (destinoAcompanhamento) {
+                    // 2.2.0: consentimento único do acompanhamento —
+                    // a projeção fica viva e ele navega à vontade.
+                    destinoAcompanhamento = false;
+                    veioDeSegundoPlanoCaptura = false;
+                    iniciarAcompanhamentoComPermissao(resultCode, data);
+                    return;
+                }
                 // 2.1.6: ele concedeu — sai da frente para a tela dele
                 // voltar (a captura em 5 s pega o app que ele abrir).
                 if (veioDeSegundoPlanoCaptura) {
@@ -1523,6 +1545,14 @@ public class MainActivity extends Activity {
                 }
                 capturarTelaComPermissao(resultCode, data);
             } else {
+                if (destinoAcompanhamento) {
+                    destinoAcompanhamento = false;
+                    acompanhamentoAtivo = false;
+                    falar("Permissão de tela negada, Rosielson. Quando quiser que eu "
+                            + "acompanhe sua tela, pede de novo e toca em Tela inteira "
+                            + "e Iniciar agora.");
+                    return;
+                }
                 RegistroErros.evento(this, "captura",
                         "consentimento de tela NEGADO (etapa=consentimento codigo="
                                 + CapturaLogica.COD_SEM_PERMISSAO + ")");
@@ -2315,7 +2345,7 @@ public class MainActivity extends Activity {
         atualizarEstadoUI();
         atualizarEstadoLive();
         falar("Mix desligado. O microfone fechou.");
-        mostrarStatus("Mix desligado. Toque em LIGAR O JARVIS para conversar.");
+        mostrarStatus("Mix desligado. Toque no personagem no topo para conversar.");
     }
 
     private void pausarLive() {
@@ -2952,6 +2982,10 @@ public class MainActivity extends Activity {
                         + "o arquivo; quando ele escolher, eu leio e conto o resumo.");
                 runOnUiThread(this::escolherArquivoParaLer);
                 break;
+            case "acompanhar_tela": {
+                acompanharTelaLive(chamada, r);
+                break;
+            }
             case "ler_tela": {
                 lerTelaLive(chamada, r);
                 break;
@@ -3800,6 +3834,15 @@ public class MainActivity extends Activity {
     /** Já repetiu a captura com consentimento novo nesta leitura? (uma vez só) */
     private boolean jaTentouNovaPermissaoTela = false;
 
+    // Acompanhamento de tela em tempo real (2.2.0)
+    private boolean acompanhamentoAtivo = false;
+    private boolean acompanhamentoGuiado = false;
+    private boolean destinoAcompanhamento = false;
+    private boolean jaPediuDeNovoAcompanhamento = false;
+    private boolean sensivelPausadoAtual = false;
+    private AcompanhamentoTela.Contexto contextoTelaAtual;
+    private long ultimoComentarioTelaMs = 0;
+
     private void lerTela() {
         pedirTela(TelaVoz.Pedido.LER);
     }
@@ -3865,6 +3908,13 @@ public class MainActivity extends Activity {
      * tudo", captura direto, sem diálogo.
      */
     private void abrirDialogoCapturaTela() {
+        if (acompanhamentoAtivo && ServicoCaptura.acompanhamentoAtivo()) {
+            // 2.2.0: já compartilhando em tempo real — quadro atual
+            // direto da sessão viva, sem diálogo e sem foto nova.
+            mostrarStatus("Olhando a tela atual...");
+            ServicoCaptura.capturarAgora(ouvinteCaptura());
+            return;
+        }
         if (ServicoCaptura.temToken()) {
             mostrarStatus("Capturando a tela...");
             handler.postDelayed(() -> {
@@ -3917,10 +3967,17 @@ public class MainActivity extends Activity {
                     : "";
             getSharedPreferences("jarvisvideo", MODE_PRIVATE)
                     .edit().putBoolean("tela_explicada", true).apply();
-            mostrarStatus("Toque em Tela inteira e depois em Iniciar agora. Depois, abra a tela "
-                    + "que você quer que eu veja: capturo em 5 segundos.");
-            falar(explicacao + "Toque em Tela inteira e depois em Iniciar agora. "
-                    + "Depois abra a tela que você quer que eu veja: capturo em cinco segundos.");
+            if (destinoAcompanhamento) {
+                mostrarStatus("Toque em Tela inteira e depois em Iniciar agora: é uma vez só, "
+                        + "depois eu acompanho para onde você for.");
+                falar(explicacao + "Toque em Tela inteira e depois em Iniciar agora. "
+                        + "É uma vez só: depois eu acompanho sua tela para onde você for.");
+            } else {
+                mostrarStatus("Toque em Tela inteira e depois em Iniciar agora. Depois, abra a tela "
+                        + "que você quer que eu veja: capturo em 5 segundos.");
+                falar(explicacao + "Toque em Tela inteira e depois em Iniciar agora. "
+                        + "Depois abra a tela que você quer que eu veja: capturo em cinco segundos.");
+            }
             Intent pedido;
             if (android.os.Build.VERSION.SDK_INT >= 34) {
                 pedido = mpm.createScreenCaptureIntent(
@@ -3991,6 +4048,22 @@ public class MainActivity extends Activity {
      * cancela sem capturar. Tela sensível usa confirmado_sensivel.
      */
     private void lerTelaLive(LiveProtocolo.Chamada chamada, FerramentasLive.Roteado r) {
+        if (acompanhamentoAtivo && ServicoCaptura.acompanhamentoAtivo()
+                && !aguardandoConfirmacaoTela && !aguardandoSimOlharTela) {
+            // 2.2.0: ele já compartilha em tempo real — responde da
+            // tela atual, sem pedir foto nem diálogo de novo.
+            pedidoTelaAtual = r.texto.equals("traduzir") ? TelaVoz.Pedido.TRADUZIR
+                    : r.texto.equals("explicar") ? TelaVoz.Pedido.EXPLICAR
+                    : TelaVoz.Pedido.LER;
+            objetivoCopia = false;
+            olhandoTela = true;
+            runOnUiThread(this::atualizarBolha);
+            responderLive(chamada, "Ele já está compartilhando a tela em tempo real: "
+                    + "vou olhar a tela atual agora, sem novo diálogo. "
+                    + AcompanhamentoTela.resumoParaModelo(contextoTelaAtual));
+            ServicoCaptura.capturarAgora(ouvinteCaptura());
+            return;
+        }
         if (aguardandoConfirmacaoTela) {
             boolean sim = r.confirmadoSensivel || r.confirmado;
             responderLive(chamada, sim
@@ -4029,6 +4102,222 @@ public class MainActivity extends Activity {
                 + "um toque em Iniciar agora no diálogo do Android. Se ele disser sim, chame "
                 + "ler_tela com confirmado=true. Se disser não, chame com confirmado=false e "
                 + "confirme que não olhou. Não capture nada antes do sim.");
+    }
+
+    // ---------- acompanhamento de tela em tempo real (2.2.0) ----------
+
+    /** Liga o acompanhamento contínuo (um consentimento só). */
+    private void iniciarAcompanhamento(boolean guiado) {
+        String motivo = validarOlharTela();
+        if (motivo != null) {
+            falar(motivo);
+            return;
+        }
+        acompanhamentoGuiado = guiado;
+        if (acompanhamentoAtivo && ServicoCaptura.acompanhamentoAtivo()) {
+            falar(guiado ? AcompanhamentoTela.FALA_LIGADO_GUIADO
+                    : "Já estou acompanhando sua tela em tempo real, Rosielson.");
+            mostrarStatus(guiado ? "Acompanhamento guiado ligado."
+                    : "Acompanhamento em tempo real já ativo.");
+            return;
+        }
+        jaPediuDeNovoAcompanhamento = false;
+        destinoAcompanhamento = true;
+        mostrarStatus("Abrindo o compartilhamento da tela (uma vez só)...");
+        falar("Vou abrir o compartilhamento da tela, Rosielson: toque em Tela inteira "
+                + "e depois em Iniciar agora. É uma vez só — depois eu acompanho "
+                + "para onde você for.");
+        abrirDialogoAcompanhamento();
+    }
+
+    private void abrirDialogoAcompanhamento() {
+        if (ServicoCaptura.temToken()) {
+            ServicoCaptura.iniciarAcompanhamentoComTokenGuardado(this, ouvinteContinuo());
+            acompanhamentoAtivo = true;
+            EstadoBolha.definirAcompanhandoTela(true);
+            handler.postDelayed(() -> {
+                if (destruida) return;
+                falar(acompanhamentoGuiado ? AcompanhamentoTela.FALA_LIGADO_GUIADO
+                        : AcompanhamentoTela.FALA_LIGADO);
+            }, 900);
+            return;
+        }
+        if (!emPrimeiroPlano) {
+            abrirCapturaAoVoltar = true;
+            veioDeSegundoPlanoCaptura = true;
+            try {
+                Intent frente = new Intent(this, MainActivity.class);
+                frente.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(frente);
+            } catch (Exception e) {
+                RegistroErros.registrar(this, "acompanhamento: trazer para a frente", e);
+                destinoAcompanhamento = false;
+                falar("Não consegui abrir o compartilhamento, Rosielson. Abra o Mix e pede de novo.");
+            }
+            return;
+        }
+        pedirPermissaoTela();
+    }
+
+    private void iniciarAcompanhamentoComPermissao(int codigoResultado, Intent dados) {
+        ServicoCaptura.iniciarAcompanhamento(this, codigoResultado, dados, ouvinteContinuo());
+        acompanhamentoAtivo = true;
+        sensivelPausadoAtual = false;
+        EstadoBolha.definirAcompanhandoTela(true);
+        RegistroErros.evento(this, "acompanhamento",
+                "compartilhamento em tempo real iniciado (guiado=" + acompanhamentoGuiado + ")");
+        handler.postDelayed(() -> {
+            if (destruida || !acompanhamentoAtivo) return;
+            moveTaskToBack(true);
+            falar(acompanhamentoGuiado ? AcompanhamentoTela.FALA_LIGADO_GUIADO
+                    : AcompanhamentoTela.FALA_LIGADO);
+            mostrarStatus("Acompanhando sua tela em tempo real.");
+        }, 900);
+    }
+
+    /** Encerra o acompanhamento na hora ("para de olhar" ou Mix desligado). */
+    private void pararAcompanhamento(boolean falarConfirmacao) {
+        if (!acompanhamentoAtivo && !ServicoCaptura.acompanhamentoAtivo()) {
+            if (falarConfirmacao) falar("Eu não estava olhando sua tela, Rosielson.");
+            return;
+        }
+        ServicoCaptura.pararAcompanhamento();
+        acompanhamentoAtivo = false;
+        acompanhamentoGuiado = false;
+        destinoAcompanhamento = false;
+        sensivelPausadoAtual = false;
+        contextoTelaAtual = null;
+        EstadoBolha.definirAcompanhandoTela(false);
+        RegistroErros.evento(this, "acompanhamento", "acompanhamento encerrado");
+        mostrarStatus("Acompanhamento de tela desligado.");
+        if (falarConfirmacao) falar(AcompanhamentoTela.FALA_DESLIGADO);
+    }
+
+    private ServicoCaptura.OuvinteContinuo ouvinteContinuo() {
+        return new ServicoCaptura.OuvinteContinuo() {
+            @Override public void aoMudancaRelevante(byte[] jpeg) {
+                analisarContextoTela(jpeg);
+            }
+            @Override public void aoProjecaoEncerrada() {
+                runOnUiThread(() -> {
+                    acompanhamentoAtivo = false;
+                    EstadoBolha.definirAcompanhandoTela(false);
+                    RegistroErros.evento(MainActivity.this, "acompanhamento",
+                            "Android encerrou a projeção");
+                    if (jaPediuDeNovoAcompanhamento) {
+                        falar("O Android encerrou o compartilhamento de novo, Rosielson. "
+                                + "Quando quiser, pede \"acompanha minha tela\" que eu tento outra vez.");
+                        return;
+                    }
+                    jaPediuDeNovoAcompanhamento = true;
+                    destinoAcompanhamento = true;
+                    falar(AcompanhamentoTela.FALA_PROJECAO_ENCERRADA);
+                    abrirDialogoAcompanhamento();
+                });
+            }
+            @Override public void aoFalharContinuo(String motivo, String codigo) {
+                runOnUiThread(() -> {
+                    acompanhamentoAtivo = false;
+                    EstadoBolha.definirAcompanhandoTela(false);
+                    if (CapturaLogica.decidirAposFalha(codigo, jaPediuDeNovoAcompanhamento)
+                            == CapturaLogica.Decisao.TENTAR_NOVO_CONSENTIMENTO) {
+                        jaPediuDeNovoAcompanhamento = true;
+                        destinoAcompanhamento = true;
+                        falar("O compartilhamento falhou, Rosielson: vou pedir a tela de novo. "
+                                + "Toque em Tela inteira e Iniciar agora.");
+                        abrirDialogoAcompanhamento();
+                        return;
+                    }
+                    falar(CapturaLogica.mensagemFalada(codigo)
+                            + ". O acompanhamento não ligou, Rosielson.");
+                    mostrarStatus("Acompanhamento falhou: " + motivo + " (código " + codigo + ")");
+                });
+            }
+            @Override public void aoModoProjecao(boolean telaInteira) {
+                runOnUiThread(() -> {
+                    RegistroErros.evento(MainActivity.this, "acompanhamento",
+                            "modo de projeção: " + (telaInteira ? "TELA INTEIRA" : "APP ÚNICO"));
+                    if (!telaInteira) {
+                        falarOuAvisarLive("Você compartilhou só um aplicativo, Rosielson: "
+                                + "se trocar de aplicativo, o Android encerra o acompanhamento. "
+                                + "Para eu acompanhar para onde você for, escolha Tela inteira "
+                                + "da próxima vez.");
+                    }
+                });
+            }
+        };
+    }
+
+    /** Atualiza o contexto da tela a partir de uma mudança relevante. */
+    private void analisarContextoTela(byte[] jpeg) {
+        if (!acompanhamentoAtivo) return;
+        new Thread(() -> {
+            try {
+                String resposta = executarComRodizio(
+                        c -> GeminiConsulta.lerImagem(c, jpeg, AcompanhamentoTela.INSTRUCAO_CONTEXTO));
+                AcompanhamentoTela.Contexto novo = AcompanhamentoTela.interpretarContexto(
+                        resposta, System.currentTimeMillis());
+                runOnUiThread(() -> {
+                    if (!acompanhamentoAtivo) return;
+                    if (novo.sensivel) {
+                        contextoTelaAtual = novo;
+                        if (!sensivelPausadoAtual) {
+                            sensivelPausadoAtual = true;
+                            RegistroErros.evento(this, "acompanhamento",
+                                    "tela sensível: análise pausada");
+                            mostrarStatus("Tela sensível: análise pausada.");
+                            falarOuAvisarLive(AcompanhamentoTela.FALA_SENSIVEL_PAUSADO);
+                        }
+                        return;
+                    }
+                    sensivelPausadoAtual = false;
+                    AcompanhamentoTela.Contexto anterior = contextoTelaAtual;
+                    contextoTelaAtual = novo;
+                    RegistroErros.evento(this, "acompanhamento",
+                            "contexto: app=" + novo.aplicativo + " tela=" + novo.tela);
+                    if (liveAtivo && sessaoLive != null && sessaoLive.conectada()) {
+                        sessaoLive.enviarTextoSistema(AcompanhamentoTela.resumoParaModelo(novo));
+                    }
+                    long agora = System.currentTimeMillis();
+                    if (AcompanhamentoTela.deveComentar(acompanhamentoGuiado, anterior, novo,
+                            agora, ultimoComentarioTelaMs)) {
+                        ultimoComentarioTelaMs = agora;
+                        falarOuAvisarLive(AcompanhamentoTela.fraseMudancaContexto(anterior, novo));
+                    }
+                });
+            } catch (Exception e) {
+                RegistroErros.registrar(this, "acompanhamento: analisar contexto", e);
+            }
+        }, "contexto-tela").start();
+    }
+
+    /** acompanhar_tela na Live: liga/desliga o tempo real. */
+    private void acompanharTelaLive(LiveProtocolo.Chamada chamada, FerramentasLive.Roteado r) {
+        if ("desligar".equals(r.texto)) {
+            boolean estava = acompanhamentoAtivo;
+            runOnUiThread(() -> pararAcompanhamento(false));
+            responderLive(chamada, estava
+                    ? "Acompanhamento desligado: confirmei o encerramento do compartilhamento."
+                    : "Ele não estava acompanhando a tela.");
+            return;
+        }
+        boolean guiado = "guiado".equals(r.texto);
+        String motivo = validarOlharTela();
+        if (motivo != null) {
+            responderLive(chamada, motivo + " Conte ao Rosielson em uma frase curta.");
+            return;
+        }
+        if (acompanhamentoAtivo && ServicoCaptura.acompanhamentoAtivo()) {
+            acompanhamentoGuiado = guiado;
+            responderLive(chamada, "Já estou acompanhando a tela em tempo real"
+                    + (guiado ? " no modo guiado: comente as trocas de tela e se adapte" : "")
+                    + ". " + AcompanhamentoTela.resumoParaModelo(contextoTelaAtual));
+            return;
+        }
+        responderLive(chamada, "Vou abrir o compartilhamento da tela (uma vez só): diga para "
+                + "ele tocar em Tela inteira e depois em Iniciar agora. Depois disso eu "
+                + "acompanho para onde ele for.");
+        runOnUiThread(() -> iniciarAcompanhamento(guiado));
     }
 
     private void encerrarOlharTela() {
@@ -4226,6 +4515,17 @@ public class MainActivity extends Activity {
         String motivo = validarOlharTela();
         if (motivo != null) {
             responderLive(chamada, motivo + " Conte ao Rosielson em uma frase curta.");
+            return;
+        }
+        if (acompanhamentoAtivo && ServicoCaptura.acompanhamentoAtivo()) {
+            alvoCopiaAtual = "item".equals(r.alvoCopia) ? CopiaTela.Alvo.ITEM : CopiaTela.Alvo.TUDO;
+            descricaoCopiaAtual = r.texto;
+            objetivoCopia = true;
+            olhandoTela = true;
+            runOnUiThread(this::atualizarBolha);
+            responderLive(chamada, "Ele já está compartilhando a tela em tempo real: "
+                    + "vou copiar da tela atual agora, sem novo diálogo.");
+            ServicoCaptura.capturarAgora(ouvinteCaptura());
             return;
         }
         alvoCopiaAtual = "item".equals(r.alvoCopia) ? CopiaTela.Alvo.ITEM : CopiaTela.Alvo.TUDO;
@@ -4829,6 +5129,10 @@ public class MainActivity extends Activity {
                 retorno.pronto("Escolha o arquivo na tela, Rosielson.");
                 escolherArquivoParaLer();
                 break;
+            case ACOMPANHAR_TELA:
+                iniciarAcompanhamento("guiado".equals(g.texto));
+                break;
+            case PARAR_OLHAR_TELA: pararAcompanhamento(true); break;
             case LER_TELA: pedirTela(TelaVoz.Pedido.LER); break;
             case TRADUZIR_TELA: pedirTela(TelaVoz.Pedido.TRADUZIR); break;
             case EXPLICAR_TELA: pedirTela(TelaVoz.Pedido.EXPLICAR); break;
@@ -4927,7 +5231,7 @@ public class MainActivity extends Activity {
                         + ". Toque em Testar a voz para ver a etapa exata.";
                 cor = "#FFB23F";
             } else {
-                texto = "Inteligência completa pronta: toque na esfera no topo para ligar (Gemini Live).";
+                texto = "Inteligência completa pronta: toque no personagem no topo para ligar (Gemini Live).";
                 cor = "#38E1FF";
             }
             estadoLive.setText(texto);
@@ -4995,7 +5299,7 @@ public class MainActivity extends Activity {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         atualizarEstadoUI();
         falar("Mix desligado. O microfone fechou.");
-        mostrarStatus("Mix desligado. Toque em LIGAR O JARVIS para conversar.");
+        mostrarStatus("Mix desligado. Toque no personagem no topo para conversar.");
     }
 
     private void alternarPausa() {
@@ -5214,11 +5518,33 @@ public class MainActivity extends Activity {
 
     /** Imagem do personagem para a tela principal (assets/personagem.png). */
     private android.graphics.Bitmap carregarBitmapPersonagemTela() {
-        try (java.io.InputStream entrada = getAssets().open("personagem.png")) {
-            return android.graphics.BitmapFactory.decodeStream(entrada);
-        } catch (Exception e) {
-            return null;
+        return bitmapPoseTela(PersonagemFlutuante.Pose.BASE, false);
+    }
+
+    /** Sprites do personagem desenhado para a tela principal e o mini do topo. */
+    private android.graphics.Bitmap bitmapPoseTela(PersonagemFlutuante.Pose pose,
+                                                   boolean espelhado) {
+        String arquivo;
+        switch (pose) {
+            case APONTAR:
+                arquivo = espelhado ? "personagem_apontar_esq.png" : "personagem_apontar.png";
+                break;
+            case EXPLICAR: arquivo = "personagem_explicar.png"; break;
+            case POSITIVO: arquivo = "personagem_positivo.png"; break;
+            default: arquivo = "personagem.png"; break;
         }
+        android.graphics.Bitmap pronto = spritesTela.get(arquivo);
+        if (pronto != null) return pronto;
+        try (java.io.InputStream entrada = getAssets().open(arquivo)) {
+            pronto = android.graphics.BitmapFactory.decodeStream(entrada);
+        } catch (Exception e) {
+            pronto = null;
+        }
+        if (pronto == null && !arquivo.equals("personagem.png")) {
+            pronto = bitmapPoseTela(PersonagemFlutuante.Pose.BASE, false);
+        }
+        if (pronto != null) spritesTela.put(arquivo, pronto);
+        return pronto;
     }
 
     /** Laço de animação do personagem da tela principal (50 ms). */
@@ -5253,18 +5579,28 @@ public class MainActivity extends Activity {
         double amplitude = expressao.bocaAtiva ? EstadoBolha.amplitudeFala() : 0;
         aberturaBocaTela = PersonagemFlutuante.aberturaBoca(amplitude, aberturaBocaTela);
         if (bocaTela != null) bocaTela.definirAbertura(aberturaBocaTela);
-        if (bracosTela != null) {
-            PersonagemFlutuante.Gesto gesto = PersonagemFlutuante.gestoPara(
-                    estadoTela, false, EstadoBolha.gestoEspecial());
-            bracosTela.definirGesto(gesto, (t * 1.3) % 1.0, -1);
-            if (gesto == PersonagemFlutuante.Gesto.COMEMORANDO) {
-                corpoTela.setTranslationY(
-                        (float) (-Math.abs(Math.sin(t * Math.PI * 3)) * dp(8)));
-            } else if (estadoTela == EstadoBolha.Estado.FALANDO) {
-                corpoTela.setTranslationY((float) (Math.sin(t * 2 * Math.PI * 2.2) * dp(1)));
-            } else {
-                corpoTela.setTranslationY(0f);
+        if (bocaTopo != null) bocaTopo.definirAbertura(aberturaBocaTela);
+        // Gestos com os braços do desenho (2.1.9): troca o sprite
+        // no centro e no mini do topo, no ritmo das frases.
+        PersonagemFlutuante.Gesto gesto = PersonagemFlutuante.gestoPara(
+                estadoTela, false, EstadoBolha.gestoEspecial());
+        PersonagemFlutuante.Pose pose =
+                PersonagemFlutuante.posePara(gesto, (t * 1.3) % 1.0, -1);
+        if (pose != poseTelaAtual) {
+            android.graphics.Bitmap sprite = bitmapPoseTela(pose, false);
+            if (sprite != null) {
+                if (imagemTelaPersonagem != null) imagemTelaPersonagem.setImageBitmap(sprite);
+                if (imagemTopo != null) imagemTopo.setImageBitmap(sprite);
             }
+            poseTelaAtual = pose;
+        }
+        if (gesto == PersonagemFlutuante.Gesto.COMEMORANDO) {
+            corpoTela.setTranslationY(
+                    (float) (-Math.abs(Math.sin(t * Math.PI * 3)) * dp(8)));
+        } else if (estadoTela == EstadoBolha.Estado.FALANDO) {
+            corpoTela.setTranslationY((float) (Math.sin(t * 2 * Math.PI * 2.2) * dp(1)));
+        } else {
+            corpoTela.setTranslationY(0f);
         }
     }
 
@@ -5373,6 +5709,9 @@ public class MainActivity extends Activity {
                 // aparecia e a confirmação saía mesmo assim (2.1.6).
                 EstadoBolha.solicitarSincroniaBolha();
             }
+            if (!deveManterServico && acompanhamentoAtivo) {
+                pararAcompanhamento(false);
+            }
             if (!deveManterServico && bolhaAtiva) {
                 bolhaAtiva = false;
                 ServicoBolha.parar(this);
@@ -5392,16 +5731,16 @@ public class MainActivity extends Activity {
     /** Explica e pede a permissão de aparecer sobre outros aplicativos. */
     private void oferecerPermissaoBolha() {
         new AlertDialog.Builder(this)
-                .setTitle("Bolinha flutuante do Mix")
+                .setTitle("Personagem flutuante do Mix")
                 .setMessage("Para eu continuar ouvindo quando você sair do aplicativo, "
                         + "preciso da permissão de aparecer sobre outros aplicativos. "
-                        + "É a bolinha com a minha esfera, igual às bolinhas do Messenger: "
+                        + "É o meu personagem flutuante, igual às bolinhas do Messenger: "
                         + "você conversa comigo por cima de qualquer tela.\n\n"
-                        + "O microfone fica aberto enquanto a bolinha estiver visível. "
-                        + "Desligando o Mix, a bolinha some e o microfone fecha.\n\n"
+                        + "O microfone fica aberto enquanto o personagem estiver visível. "
+                        + "Desligando o Mix, ele some e o microfone fecha.\n\n"
                         + "Na tela seguinte, ligue a chave \"Permitir exibição sobre outros "
                         + "aplicativos\" para o Mix e volte.")
-                .setPositiveButton("Permitir a bolinha", (d, w) -> abrirPermissaoBolha())
+                .setPositiveButton("Permitir o personagem", (d, w) -> abrirPermissaoBolha())
                 .setNegativeButton("Agora não", null)
                 .show();
     }
@@ -5426,31 +5765,123 @@ public class MainActivity extends Activity {
      * aplicativo e ouve a verdade — nunca "ativei" sem bolinha.
      */
     private void sairParaModoFlutuante(ConfiguracaoVoz.AcaoBolha acao, boolean falarConfirmacao) {
-        final long inicio = System.currentTimeMillis();
-        // Entrada com estilo: a montagem entra com estalo + pulo (2.1.8).
+        // 2.1.9: o flutuante só aparece FORA do aplicativo (nunca os
+        // dois personagens juntos). A sequência é: o personagem da
+        // tela estala e PULA para fora do app; o app sai da frente;
+        // o personagem flutuante aparece na outra tela já pousando
+        // (estalo + pulo no serviço); a confirmação falada sai com a
+        // prova de que ele está visível lá fora.
         EstadoBolha.definirPuloEntradaPendente(true);
-        EstadoBolha.solicitarSincroniaBolha();
-        handler.post(new Runnable() {
+        RegistroErros.evento(this, "bolha",
+                "saída para o modo flutuante: pulando para fora do aplicativo");
+        animarPuloSaidaTela(() -> {
+            if (destruida) return;
+            moveTaskToBack(true);
+            aguardarFlutuanteVisivel(acao, falarConfirmacao);
+        });
+    }
+
+    /** Pulo de saída do personagem da tela: prepara, pula e some para fora. */
+    private void animarPuloSaidaTela(Runnable aoTerminar) {
+        if (corpoTela == null) {
+            aoTerminar.run();
+            return;
+        }
+        android.animation.ValueAnimator animador =
+                android.animation.ValueAnimator.ofFloat(0f, 1f);
+        animador.setDuration(520);
+        animador.addUpdateListener(animacao -> {
+            float f = (Float) animacao.getAnimatedValue();
+            if (corpoTela == null) return;
+            if (f < 0.2f) {
+                float preparo = f / 0.2f;
+                corpoTela.setScaleY(1f - 0.12f * preparo);
+                corpoTela.setScaleX(1f + 0.05f * preparo);
+                corpoTela.setTranslationY(0f);
+            } else {
+                float voo = (f - 0.2f) / 0.8f;
+                double arco = PersonagemFlutuante.arcoPulo(voo);
+                corpoTela.setTranslationY((float) (-arco * dp(70)));
+                float escala = 1f - 0.45f * voo;
+                corpoTela.setScaleX(escala);
+                corpoTela.setScaleY(escala);
+                corpoTela.setAlpha(1f - 0.55f * voo);
+            }
+        });
+        animador.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelado = false;
+            @Override public void onAnimationCancel(android.animation.Animator a) {
+                cancelado = true;
+            }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (!cancelado) aoTerminar.run();
+            }
+        });
+        animador.start();
+    }
+
+    /** Pouso de volta: ao reabrir o app, o personagem aterrissa na tela. */
+    private void animarPousoTela() {
+        if (corpoTela == null) return;
+        corpoTela.setAlpha(1f);
+        android.animation.ValueAnimator animador =
+                android.animation.ValueAnimator.ofFloat(0f, 1f);
+        animador.setDuration(420);
+        animador.addUpdateListener(animacao -> {
+            float f = (Float) animacao.getAnimatedValue();
+            if (corpoTela == null) return;
+            float escala = 0.7f + 0.3f * f;
+            corpoTela.setScaleX(escala);
+            corpoTela.setScaleY((float) (escala * PersonagemFlutuante.quiquePouso(f)));
+            corpoTela.setTranslationY((float) (-PersonagemFlutuante.arcoPulo(f) * dp(26)));
+        });
+        animador.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (corpoTela != null) {
+                    corpoTela.setScaleX(1f);
+                    corpoTela.setScaleY(1f);
+                    corpoTela.setTranslationY(0f);
+                    corpoTela.setAlpha(1f);
+                }
+            }
+        });
+        animador.start();
+    }
+
+    /**
+     * Depois de sair, espera o personagem flutuante aparecer na
+     * outra tela e só então confirma falando. Se ele não aparecer,
+     * o aplicativo volta para a frente e ele ouve a verdade.
+     */
+    private void aguardarFlutuanteVisivel(ConfiguracaoVoz.AcaoBolha acao,
+                                          boolean falarConfirmacao) {
+        final long inicio = System.currentTimeMillis();
+        handler.postDelayed(new Runnable() {
             @Override public void run() {
                 if (destruida) return;
                 if (ServicoBolha.bolinhaVisivel()) {
                     long levou = System.currentTimeMillis() - inicio;
-                    moveTaskToBack(true);
                     RegistroErros.evento(MainActivity.this, "bolha",
-                            "bolinha visível confirmada em " + levou
-                                    + "ms; saiu do aplicativo (modo flutuante)");
+                            "personagem flutuante visível fora do app em " + levou
+                                    + "ms (pulo de saída concluído)");
                     String confirmacao = ConfiguracaoVoz.confirmacaoBolha(acao);
                     mostrarStatus(confirmacao);
                     if (falarConfirmacao) falarOuAvisarLive(confirmacao);
                     return;
                 }
-                if (System.currentTimeMillis() - inicio > 3000) {
+                if (System.currentTimeMillis() - inicio > 3500) {
                     RegistroErros.evento(MainActivity.this, "bolha",
-                            "bolinha NÃO apareceu em 3s: sobreposição="
-                                    + ServicoBolha.permissaoConcedida(MainActivity.this)
+                            "personagem flutuante NÃO apareceu fora do app em 3,5s:"
+                                    + " sobreposição=" + ServicoBolha.permissaoConcedida(MainActivity.this)
                                     + " servicoRodando=" + ServicoBolha.estaRodando()
                                     + " flutuanteHabilitado=" + bolinhaHabilitada()
-                                    + " janelaVisivel=false; ficou no aplicativo");
+                                    + "; voltando para o aplicativo");
+                    try {
+                        Intent volta = new Intent(MainActivity.this, MainActivity.class);
+                        volta.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(volta);
+                    } catch (Exception ignorado) {}
                     String falha = ConfiguracaoVoz.falhaBolhaNaoApareceu();
                     mostrarStatus(falha);
                     if (falarConfirmacao) falarOuAvisarLive(falha);
@@ -5459,7 +5890,7 @@ public class MainActivity extends Activity {
                 EstadoBolha.solicitarSincroniaBolha();
                 handler.postDelayed(this, 150);
             }
-        });
+        }, 200);
     }
 
     // ---------- fluxo guiado "permitir tudo" (2.1.5) ----------
@@ -7503,13 +7934,16 @@ public class MainActivity extends Activity {
         if (sessaoLive != null) {
             sessaoLive.definirEmSegundoPlano(true, ServicoBolha.estaRodando());
         }
-        // Saiu do app depois de voltar pelo toque no personagem: ele
-        // pula de volta para a tela (2.1.8).
-        if (EstadoBolha.ocultarNoApp()) {
-            EstadoBolha.definirOcultarNoApp(false);
+        // 2.1.9: saiu do aplicativo de verdade — o personagem
+        // flutuante aparece na outra tela com o pulo de entrada
+        // (estalo + pulo + pouso). Com o app na frente ele nunca
+        // aparece: fica só o personagem da tela principal.
+        EstadoBolha.definirAppEmPrimeiroPlano(false);
+        if (jarvisLigadoPeloUsuario && bolinhaHabilitada()
+                && ServicoBolha.permissaoConcedida(this)) {
             EstadoBolha.definirPuloEntradaPendente(true);
-            EstadoBolha.solicitarSincroniaBolha();
         }
+        EstadoBolha.solicitarSincroniaBolha();
         pararAnimacaoTela();
         if (jarvisLigadoPeloUsuario && ServicoBolha.estaRodando()) {
             // 2.1.6: com o serviço de microfone vivo, microfone e
@@ -7537,6 +7971,20 @@ public class MainActivity extends Activity {
                         + " live=" + (sessaoLive != null && sessaoLive.conectada()) + ")");
         if (sessaoLive != null) {
             sessaoLive.definirEmSegundoPlano(false, ServicoBolha.estaRodando());
+        }
+        // 2.1.9: voltou para o aplicativo — o flutuante some (pulo
+        // de volta) e o personagem da tela aterrissa.
+        boolean estavaFlutuando = ServicoBolha.bolinhaVisivel();
+        EstadoBolha.definirAppEmPrimeiroPlano(true);
+        EstadoBolha.solicitarSincroniaBolha();
+        if (corpoTela != null) {
+            corpoTela.setAlpha(1f);
+            corpoTela.setScaleX(1f);
+            corpoTela.setScaleY(1f);
+            corpoTela.setTranslationY(0f);
+        }
+        if (estavaFlutuando) {
+            handler.postDelayed(this::animarPousoTela, 250);
         }
         if (abrirCapturaAoVoltar) {
             abrirCapturaAoVoltar = false;

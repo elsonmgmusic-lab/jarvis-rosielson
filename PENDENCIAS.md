@@ -7,10 +7,10 @@
 
 ## A fazer
 
-### 0. Celular (Mix): testar a 2.1.8 e criar a release v2.1.8
+### 0. Celular (Mix): testar a 2.2.0 e criar a release v2.2.0
 - **O que falta:** o teste real da 2.1.8 no POCO (personagem que anda,
   aponta, gesticula e fala mexendo a boca; entrada com pulo; palavra de
-  ativação "Mix") e a criação da release `v2.1.8` com o APK anexado para a
+  ativação "Mix"), o personagem desenhado sem duplicação, o tempo real e a criação da release `v2.2.0` com o APK anexado para a
   auto-atualização do aplicativo. Detalhe e roteiro em
   `jarvis-celular/PENDENCIAS.md` (itens 1 e 2 de lá).
 - **Por que está pendente:** a publicação do código do celular nesta

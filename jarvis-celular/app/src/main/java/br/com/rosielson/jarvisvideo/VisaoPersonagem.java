@@ -22,22 +22,40 @@ public final class VisaoPersonagem {
 
     public static final class BocaView extends View {
         private final Paint interior = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint labio = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lingua = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint labioInferior = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint linhaSuperior = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sombra = new Paint(Paint.ANTI_ALIAS_FLAG);
         private double abertura = 0;
+        private boolean espelhado = false;
 
         public BocaView(Context contexto) {
             super(contexto);
-            interior.setColor(Color.rgb(62, 26, 24));
-            labio.setColor(Color.rgb(146, 84, 76));
-            sombra.setColor(Color.argb(70, 40, 20, 18));
+            // Tons naturais do personagem desenhado (nada de borrão
+            // preto): interior rosado escuro, língua clara, lábios
+            // no tom da boca do desenho.
+            interior.setColor(Color.argb(242, 108, 54, 50));
+            lingua.setColor(Color.argb(210, 198, 118, 106));
+            labioInferior.setColor(Color.argb(235, 182, 116, 100));
+            linhaSuperior.setStyle(Paint.Style.STROKE);
+            linhaSuperior.setStrokeCap(Paint.Cap.ROUND);
+            linhaSuperior.setColor(Color.argb(190, 152, 90, 80));
+            sombra.setColor(Color.argb(38, 60, 30, 26));
             setWillNotDraw(false);
         }
 
         public void definirAbertura(double nova) {
             double limitada = Math.max(0, Math.min(1, nova));
-            if (Math.abs(limitada - abertura) > 0.02) {
+            if (Math.abs(limitada - abertura) > 0.015) {
                 abertura = limitada;
+                invalidate();
+            }
+        }
+
+        /** Sprite espelhado (apontando para o outro lado): boca acompanha. */
+        public void definirEspelhado(boolean novo) {
+            if (novo != espelhado) {
+                espelhado = novo;
                 invalidate();
             }
         }
@@ -45,21 +63,36 @@ public final class VisaoPersonagem {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            if (abertura <= 0.03) return;
-            double[] boca = PersonagemFlutuante.posicaoBocaPx(getWidth(), getHeight());
+            double visual = PersonagemFlutuante.aberturaVisual(abertura);
+            // Boca fechada/ouvindo: nada por cima — fica a boca
+            // desenhada do personagem, discreta.
+            if (visual <= 0) return;
+            double[] boca = PersonagemFlutuante.posicaoBocaPx(getWidth(), getHeight(), espelhado);
             float cx = (float) boca[0];
             float cy = (float) boca[1];
-            float largura = (float) boca[2];
-            float altura = (float) (largura * 0.62 * abertura);
-            // sombra suave sob o lábio inferior (dá profundidade)
-            canvas.drawOval(cx - largura * 0.42f, cy - altura * 0.10f,
-                    cx + largura * 0.42f, cy + altura * 0.95f, sombra);
+            float largura = (float) PersonagemFlutuante.larguraAberturaPx(getWidth(), abertura);
+            float altura = (float) PersonagemFlutuante.alturaBocaPx(getWidth(), abertura);
+            // A abertura nasce da linha da boca: o lábio superior
+            // quase não se move; quem desce é o lábio inferior.
+            float topo = cy - altura * 0.22f;
+            float base = cy + altura * 0.78f;
+            // sombra mínima sob o lábio inferior (profundidade sem borrão)
+            canvas.drawOval(cx - largura * 0.40f, base - altura * 0.12f,
+                    cx + largura * 0.40f, base + altura * 0.30f, sombra);
             // interior da boca
-            canvas.drawOval(cx - largura * 0.40f, cy - altura * 0.42f,
-                    cx + largura * 0.40f, cy + altura * 0.58f, interior);
-            // lábio inferior
-            canvas.drawOval(cx - largura * 0.30f, cy + altura * 0.28f,
-                    cx + largura * 0.30f, cy + altura * 0.62f, labio);
+            canvas.drawOval(cx - largura * 0.50f, topo, cx + largura * 0.50f, base, interior);
+            // língua (só nas aberturas maiores)
+            if (visual > 0.5) {
+                canvas.drawOval(cx - largura * 0.30f, base - altura * 0.34f,
+                        cx + largura * 0.30f, base - altura * 0.02f, lingua);
+            }
+            // lábio inferior (crescente fino abaixo da abertura)
+            canvas.drawOval(cx - largura * 0.38f, base - altura * 0.10f,
+                    cx + largura * 0.38f, base + altura * 0.26f, labioInferior);
+            // linha do lábio superior, acompanhando o sorriso do desenho
+            linhaSuperior.setStrokeWidth(Math.max(1.2f, largura * 0.045f));
+            canvas.drawArc(cx - largura * 0.52f, topo - altura * 0.30f,
+                    cx + largura * 0.52f, topo + altura * 0.55f, 195f, 150f, false, linhaSuperior);
         }
     }
 

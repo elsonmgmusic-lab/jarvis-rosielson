@@ -35,6 +35,7 @@ import br.com.rosielson.jarvisvideo.PermissoesFluxo;
 import br.com.rosielson.jarvisvideo.CopiaTela;
 import br.com.rosielson.jarvisvideo.VigiaTurno;
 import br.com.rosielson.jarvisvideo.CapturaLogica;
+import br.com.rosielson.jarvisvideo.AcompanhamentoTela;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -2056,12 +2057,12 @@ public class TesteLogica {
                             && ConfiguracaoVoz.acaoBolha(false, true, true) == ConfiguracaoVoz.AcaoBolha.DESATIVAR,
                     "flutuante 2.1.5: ligar com permissão ativa e sai do app; já ativa confirma e sai");
             conferir(ConfiguracaoVoz.confirmacaoBolha(ConfiguracaoVoz.AcaoBolha.ATIVAR_E_SAIR)
-                            .startsWith("Pronto, estou no modo flutuante")
+                            .startsWith("Pronto, pulei para o modo flutuante")
                             && ConfiguracaoVoz.confirmacaoBolha(ConfiguracaoVoz.AcaoBolha.JA_ATIVA_SAIR)
                                     .contains("Já estou no modo flutuante")
                             && ConfiguracaoVoz.confirmacaoBolha(ConfiguracaoVoz.AcaoBolha.PEDIR_PERMISSAO)
                                     .contains("Diz sim"),
-                    "flutuante 2.1.5: confirmações faladas do modo flutuante e do pedido de permissão");
+                    "flutuante 2.1.9: confirmações faladas do modo flutuante e do pedido de permissão");
 
             // --- sim por voz antes de olhar a tela ---
             conferir(TelaVoz.proximoPasso(false, null) == TelaVoz.Passo.PERGUNTAR
@@ -2439,8 +2440,8 @@ public class TesteLogica {
             conferir(PersonagemFlutuante.tamanhoAjustado(260, true) == 260
                             && PersonagemFlutuante.tamanhoAjustado(96, false) == 96,
                     "personagem 2.1.8: tamanho respeita os limites");
-            conferir(PersonagemFlutuante.larguraParaAltura(900) == 304,
-                    "personagem 2.1.8: largura mantém a proporção do recorte");
+            conferir(PersonagemFlutuante.larguraParaAltura(866) == 580,
+                    "personagem 2.1.9: largura mantém a proporção do sprite desenhado");
 
             // Para ao lado do ponto sem cobrir o elemento.
             int[] destinoDir = PersonagemFlutuante.destinoAoLado(
@@ -2484,9 +2485,48 @@ public class TesteLogica {
             for (double v : envelopeTexto) if (v == 0) temPausa = true;
             conferir(envelopeTexto.length > 5 && temPausa,
                     "personagem 2.1.8: envelope do texto fecha a boca nas pausas");
-            double[] boca = PersonagemFlutuante.posicaoBocaPx(304, 900);
-            conferir(boca[0] == 152 && Math.abs(boca[1] - 128.7) < 1,
-                    "personagem 2.1.8: boca desenhada no ponto medido do recorte");
+            double[] boca = PersonagemFlutuante.posicaoBocaPx(580, 866);
+            conferir(Math.abs(boca[0] - 291.7) < 1 && Math.abs(boca[1] - 170.6) < 1
+                            && Math.abs(boca[2] - 63.8) < 1,
+                    "personagem 2.1.9: boca no ponto medido do personagem desenhado");
+            double[] bocaEsp = PersonagemFlutuante.posicaoBocaPx(580, 866, true);
+            conferir(Math.abs(bocaEsp[0] - (580 - 291.7)) < 1,
+                    "personagem 2.1.9: boca acompanha o sprite espelhado");
+            conferir(PersonagemFlutuante.aberturaVisual(0.05) == 0
+                            && PersonagemFlutuante.aberturaVisual(0.10) == 0
+                            && PersonagemFlutuante.aberturaVisual(1.0) == 1.0
+                            && PersonagemFlutuante.aberturaVisual(0.55) > 0.3
+                            && PersonagemFlutuante.aberturaVisual(0.55) < 0.7,
+                    "boca 2.1.9: zona morta fecha a boca e a curva é suave");
+            conferir(PersonagemFlutuante.alturaBocaPx(580, 1.0) <= 580 * 0.110 * 0.30 + 0.01
+                            && PersonagemFlutuante.alturaBocaPx(580, 0.05) == 0
+                            && PersonagemFlutuante.larguraAberturaPx(580, 1.0) < 63.8,
+                    "boca 2.1.9: abertura menor que os lábios, sem borrão");
+            double fechada = aberta;
+            for (int i = 0; i < 8; i++) fechada = PersonagemFlutuante.aberturaBoca(0.0, fechada);
+            conferir(fechada < 0.15,
+                    "boca 2.1.9: fecha suave e some nas pausas");
+            conferir(PersonagemFlutuante.posePara(PersonagemFlutuante.Gesto.APONTANDO, 0, -1)
+                            == PersonagemFlutuante.Pose.APONTAR
+                            && PersonagemFlutuante.posePara(PersonagemFlutuante.Gesto.POSITIVO, 0, -1)
+                                    == PersonagemFlutuante.Pose.POSITIVO
+                            && PersonagemFlutuante.posePara(PersonagemFlutuante.Gesto.PENSANDO, 0, -1)
+                                    == PersonagemFlutuante.Pose.BASE
+                            && PersonagemFlutuante.posePara(PersonagemFlutuante.Gesto.EXPLICANDO, 0.1, -1)
+                                    == PersonagemFlutuante.Pose.EXPLICAR
+                            && PersonagemFlutuante.posePara(PersonagemFlutuante.Gesto.EXPLICANDO, 0.6, -1)
+                                    == PersonagemFlutuante.Pose.BASE,
+                    "poses 2.1.9: gesto vira sprite desenhado (explicando alterna no ritmo)");
+            conferir(PersonagemFlutuante.espelhadoPara(PersonagemFlutuante.Gesto.APONTANDO, 1)
+                            && !PersonagemFlutuante.espelhadoPara(PersonagemFlutuante.Gesto.APONTANDO, -1)
+                            && !PersonagemFlutuante.espelhadoPara(PersonagemFlutuante.Gesto.EXPLICANDO, 1),
+                    "poses 2.1.9: apontar para a esquerda usa o sprite espelhado");
+            conferir(!EstadoBolha.deveMostrarBolha(true, true, true, true)
+                            && EstadoBolha.deveMostrarBolha(true, true, true, false)
+                            && !EstadoBolha.deveMostrarBolha(false, true, true, false)
+                            && !EstadoBolha.deveMostrarBolha(true, false, true, false)
+                            && !EstadoBolha.deveMostrarBolha(true, true, false, false),
+                    "flutuante 2.1.9: com o app na frente ele não aparece (sem duplicar)");
 
             // Expressões e gestos por estado.
             conferir(PersonagemFlutuante.expressao(EstadoBolha.Estado.FALANDO).bocaAtiva
@@ -2572,6 +2612,84 @@ public class TesteLogica {
                             && !EstadoBolha.posicaoDentroDaTelaWH(900, 8, 1080, 2400, 200, 600),
                     "personagem 2.1.8: vigia detecta personagem fora da tela");
         }
+
+            // Acompanhamento de tela em tempo real (2.2.0).
+            conferir(AcompanhamentoTela.interpretar("acompanha minha tela")
+                            == AcompanhamentoTela.Comando.LIGAR
+                            && AcompanhamentoTela.interpretar("olha minha tela")
+                                    == AcompanhamentoTela.Comando.LIGAR
+                            && AcompanhamentoTela.interpretar("me acompanha aqui")
+                                    == AcompanhamentoTela.Comando.LIGAR_GUIADO
+                            && AcompanhamentoTela.interpretar("para de olhar minha tela")
+                                    == AcompanhamentoTela.Comando.DESLIGAR
+                            && AcompanhamentoTela.interpretar("que horas são")
+                                    == AcompanhamentoTela.Comando.NENHUM,
+                    "tempo real 2.2.0: comandos de ligar, guiar e parar");
+            conferir(AcompanhamentoTela.perguntaSobreTelaAtual("o que eu faço aqui?")
+                            && !AcompanhamentoTela.perguntaSobreTelaAtual("que horas são"),
+                    "tempo real 2.2.0: 'o que eu faço aqui?' usa a tela atual");
+            int[] assinaturaA = new int[32 * 18];
+            int[] assinaturaB = new int[32 * 18];
+            java.util.Arrays.fill(assinaturaA, 100);
+            java.util.Arrays.fill(assinaturaB, 100);
+            conferir(AcompanhamentoTela.diferenca(assinaturaA, assinaturaB) == 0
+                            && !AcompanhamentoTela.mudancaRelevante(0.0, 0),
+                    "tempo real 2.2.0: tela igual não dispara análise");
+            java.util.Arrays.fill(assinaturaB, 200);
+            conferir(AcompanhamentoTela.diferenca(assinaturaA, assinaturaB) > 0.35
+                            && AcompanhamentoTela.mudancaRelevante(
+                                    AcompanhamentoTela.diferenca(assinaturaA, assinaturaB), 0),
+                    "tempo real 2.2.0: troca de tela dispara análise");
+            conferir(!AcompanhamentoTela.mudancaRelevante(0.06, 0)
+                            && !AcompanhamentoTela.mudancaRelevante(0.06, 1)
+                            && AcompanhamentoTela.mudancaRelevante(0.06, 2)
+                            && !AcompanhamentoTela.mudancaRelevante(0.02, 5),
+                    "tempo real 2.2.0: mudança suave precisa repetir; piscada não conta");
+            conferir(AcompanhamentoTela.podeAnalisar(10000, 0)
+                            && !AcompanhamentoTela.podeAnalisar(10000, 9000)
+                            && AcompanhamentoTela.podeAnalisar(10000, 4000),
+                    "tempo real 2.2.0: intervalo mínimo protege a cota da chave");
+            AcompanhamentoTela.Contexto ctxTela = AcompanhamentoTela.interpretarContexto(
+                    "SENSIVEL: NAO\nAPP: Instagram\nTELA: criar anúncio\n"
+                            + "ELEMENTOS: botão azul Publicar e campo de orçamento", 1234);
+            conferir(!ctxTela.sensivel && ctxTela.aplicativo.equals("Instagram")
+                            && ctxTela.tela.equals("criar anúncio")
+                            && ctxTela.elementos.contains("Publicar") && ctxTela.atualizadoEmMs == 1234,
+                    "tempo real 2.2.0: contexto lido das 4 linhas do Gemini");
+            AcompanhamentoTela.Contexto ctxSensivelTela = AcompanhamentoTela.interpretarContexto(
+                    "SENSIVEL: SIM\nAPP: Banco\nTELA: saldo\nELEMENTOS: valores", 2000);
+            conferir(ctxSensivelTela.sensivel
+                            && AcompanhamentoTela.resumoParaModelo(ctxSensivelTela).contains("pausada"),
+                    "tempo real 2.2.0: tela sensível pausa e não vaza conteúdo");
+            AcompanhamentoTela.Contexto ctxWhatsTela = AcompanhamentoTela.interpretarContexto(
+                    "SENSIVEL: NAO\nAPP: WhatsApp\nTELA: lista de conversas\nELEMENTOS: conversas", 3000);
+            conferir(AcompanhamentoTela.mudouDeContexto(ctxTela, ctxWhatsTela)
+                            && !AcompanhamentoTela.mudouDeContexto(ctxTela, ctxTela)
+                            && AcompanhamentoTela.fraseMudancaContexto(ctxTela, ctxWhatsTela)
+                                    .contains("saiu do Instagram"),
+                    "tempo real 2.2.0: percebe a troca de aplicativo e se adapta");
+            conferir(!AcompanhamentoTela.deveComentar(false, ctxTela, ctxWhatsTela, 100000, 0)
+                            && AcompanhamentoTela.deveComentar(true, ctxTela, ctxWhatsTela, 100000, 0)
+                            && !AcompanhamentoTela.deveComentar(true, ctxTela, ctxWhatsTela, 100000, 95000)
+                            && !AcompanhamentoTela.deveComentar(true, ctxTela, ctxSensivelTela, 100000, 0),
+                    "tempo real 2.2.0: comentário proativo só guiado, sem spam, nunca em tela sensível");
+            conferir(AcompanhamentoTela.resumoParaModelo(ctxTela).contains("Instagram")
+                            && AcompanhamentoTela.resumoParaModelo(null).isEmpty(),
+                    "tempo real 2.2.0: contexto injetado para responder da tela atual");
+            conferir(Intencao.melhor("acompanha minha tela") != null
+                            && Intencao.melhor("acompanha minha tela").tipo
+                                    == Intencao.Tipo.ACOMPANHAR_TELA
+                            && Intencao.melhor("para de olhar") != null
+                            && Intencao.melhor("para de olhar").tipo
+                                    == Intencao.Tipo.PARAR_OLHAR_TELA,
+                    "tempo real 2.2.0: comandos caem na intenção certa");
+            java.util.Map<String, Object> argsGuiado = new java.util.HashMap<>();
+            argsGuiado.put("acao", "guiado");
+            conferir(FerramentasLive.tipoDe("acompanhar_tela") == FerramentasLive.Tipo.CONSULTA
+                            && FerramentasLive.rotear("acompanhar_tela", argsGuiado)
+                                    .texto.equals("guiado")
+                            && FerramentasLive.declaracoesJson().contains("acompanhar_tela"),
+                    "tempo real 2.2.0: função acompanhar_tela declarada e roteada");
 
         System.out.println(falhas == 0 ? "TODOS OS TESTES PASSARAM" : falhas + " FALHAS");
         if (falhas > 0) System.exit(1);

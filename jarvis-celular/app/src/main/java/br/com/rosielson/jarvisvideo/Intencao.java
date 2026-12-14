@@ -27,7 +27,8 @@ public final class Intencao {
         EDITAR_VIDEO, TIRAR_PAUSAS, MELHORAR_AUDIO, LEGENDA, TUDO, PREVIA,
         CORTAR, ASSISTIR, COMPARTILHAR, ESCOLHER_VIDEO,
         HORAS, DIA, LEMBRETE, ABRIR_APP, BUSCAR, CLIMA, NOTICIAS,
-        GITHUB, MUSE_ENVIAR, MUSE_CHAMAR, ATUALIZAR, LER_TELA, LER_ARQUIVO,
+        GITHUB, MUSE_ENVIAR, MUSE_CHAMAR, ATUALIZAR, LER_TELA, ACOMPANHAR_TELA,
+        PARAR_OLHAR_TELA, LER_ARQUIVO,
         LANTERNA, TIMER, ALARME, VOLUME, CONVERSA
     }
 
@@ -204,6 +205,11 @@ public final class Intencao {
                 "o que esta na tela", "le essa tela", "leia a tela")) {
             somar(pontos, Tipo.LER_TELA, 5);
         }
+        if (AcompanhamentoTela.interpretar(f) == AcompanhamentoTela.Comando.DESLIGAR) {
+            somar(pontos, Tipo.PARAR_OLHAR_TELA, 7);
+        } else if (AcompanhamentoTela.interpretar(f) != AcompanhamentoTela.Comando.NENHUM) {
+            somar(pontos, Tipo.ACOMPANHAR_TELA, 7);
+        }
         if (tem(f, "le esse arquivo", "ler arquivo", "le o arquivo", "le esse pdf",
                 "ler o pdf", "le essa foto", "le a imagem")) {
             somar(pontos, Tipo.LER_ARQUIVO, 5);
@@ -285,6 +291,8 @@ public final class Intencao {
             case MUSE_CHAMAR: return "chame a Muse";
             case ATUALIZAR: return "verifique a atualização";
             case LER_TELA: return "leia a tela";
+            case ACOMPANHAR_TELA: return "acompanhe a tela em tempo real";
+            case PARAR_OLHAR_TELA: return "pare de olhar a tela";
             case LER_ARQUIVO: return "leia um arquivo";
             case LANTERNA: return "mexa na lanterna";
             case TIMER: return "ponha um timer";

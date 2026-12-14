@@ -7,34 +7,34 @@
 
 ## A fazer
 
-### 1. Testar a 2.1.8 no POCO (Mix + personagem)
-- **O que falta:** o teste real da nova identidade e do personagem:
-  instalar por cima e conferir o nome Mix e o ícone novo; falar "Mix, que
-  horas são?" vendo a boca mexer e os gestos; "ativa o modo flutuante" e
-  conferir o estalo + pulo e o personagem na tela (a correção da bolinha
-  que sumiu, da 2.1.7, está incluída); arrastar e soltar (pouso com
-  quique); "fica menor/maior"; "volta pra bolinha" e "usa o personagem";
-  numa tela de anúncio, "Mix, o que eu faço aqui?" — o personagem anda
-  até cada ponto, aponta enquanto explica e volta; "sem sons de efeito";
-  tocar no personagem (pulo de volta para o app) e sair do app (ele pula
-  de volta para a tela).
-- **Por que está pendente:** na nuvem rodaram a lógica e os testes
-  automatizados (vigia, boca, gestos, caminhada e apontamento têm
-  testes); janela sobre outros aplicativos e a sincronia da boca só
-  testam de verdade no aparelho.
-- **Como concluir:** instalar a 2.1.8 por cima, seguir o roteiro do
+### 1. Testar a 2.2.0 no POCO (personagem desenhado + tempo real)
+- **O que falta:** o teste real das 2.1.9/2.2.0: instalar por cima e
+  conferir o personagem desenhado (centro, mini do topo, ícone), a
+  boca refinada falando, os gestos (explicando, apontando dos dois
+  lados, polegar); "ativa o modo flutuante" — ele pula para fora do
+  app e o flutuante pousa na outra tela, SEM duplicar com o app
+  aberto; voltar ao app (flutuante some, pouso na tela). Tempo real:
+  "acompanha minha tela" (um toque em Tela inteira/Iniciar agora),
+  trocar WhatsApp → Instagram sem novo compartilhamento, perguntar
+  "o que eu faço aqui?"; "me acompanha aqui" e trocar de tela (ele
+  percebe e se adapta); abrir tela de banco (pausa e avisa);
+  "para de olhar" (encerra na hora, selo some).
+- **Por que está pendente:** na nuvem rodaram lógica e testes
+  automatizados (746); janela sobre outros aplicativos, projeção
+  persistente e a sincronia da boca só testam de verdade no aparelho.
+- **Como concluir:** instalar a 2.2.0 por cima, seguir o roteiro do
   relatório de build. Se algo falhar, copiar o registro de erros e
-  mandar para a Muse (traz permissão, montagem, posição, remontagens e
-  apontamentos).
+  mandar para a Muse (traz projeção, mudanças detectadas, contexto
+  e montagens).
 
-### 2. Criar a release v2.1.8 no GitHub (auto-atualização)
-- **O que falta:** publicar o APK 2.1.8 como release `v2.1.8` neste
+### 2. Criar a release v2.2.0 no GitHub (auto-atualização)
+- **O que falta:** publicar o APK 2.1.8 como release `v2.2.0` neste
   repositório para o botão "verificar atualização" / comando "se atualiza"
   encontrar a versão.
 - **Por que está pendente:** a integração do GitHub usada pela Mix lê
   releases mas não cria release nem anexa arquivo.
 - **Como concluir:** passo manual de 1 minuto do Rosielson — GitHub →
-  `jarvis-rosielson` → Releases → Draft a new release → tag `v2.1.8` →
+  `jarvis-rosielson` → Releases → Draft a new release → tag `v2.2.0` →
   colar as notas prontas (a Mix entrega) → anexar `mix-2.1.8.apk` →
   Publish. Alternativa permanente: token fino (Contents leitura/escrita só
   neste repo) guardado pelo fluxo seguro da Mix — nunca em conversa.

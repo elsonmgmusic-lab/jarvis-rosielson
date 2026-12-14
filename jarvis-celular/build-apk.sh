@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gera o APK release assinado do Jarvis (celular) com as ferramentas do SDK
+# Gera o APK release assinado do Jarvis Vídeo com as ferramentas do SDK
 # (o daemon do Gradle não funciona nesta VM).
 set -e
 export JAVA_HOME=$HOME/workspace/jdk17
@@ -15,7 +15,7 @@ $BT/aapt2 compile --dir app/src/main/res -o build-manual/res-compilado/
 $BT/aapt2 link -o build-manual/base.apk -I $AJAR --manifest app/src/main/AndroidManifest.xml \
   -A app/src/main/assets \
   --java build-manual/gen --min-sdk-version 29 --target-sdk-version 34 \
-  --version-code 17 --version-name 2.1.8 build-manual/res-compilado/*.flat
+  --version-code 19 --version-name 2.2.0 build-manual/res-compilado/*.flat
 
 find app/src/main/java build-manual/gen -name '*.java' > build-manual/fontes.txt
 $JAVA_HOME/bin/javac -encoding UTF-8 -source 17 -target 17 \
@@ -37,16 +37,10 @@ cp $LIBS/jna/jni/arm64-v8a/*.so build-manual/lib/arm64-v8a/
 (cd build-manual && zip -q -r sem-assinatura.apk lib)
 
 $BT/zipalign -f -p 4 build-manual/sem-assinatura.apk build-manual/alinhado.apk
-# A chave de assinatura NUNCA fica no repositório. Builds oficiais usam a
-# chave guardada com a Mix; para compilar por conta própria, aponte
-# JARVIS_KEYSTORE/JARVIS_KEYSTORE_PASS/JARVIS_KEY_ALIAS para a sua chave
-# (um APK com outra chave não instala por cima do oficial).
-KEYSTORE=${JARVIS_KEYSTORE:-$HOME/workspace/android-keys/teste-muse.keystore}
-PASS=${JARVIS_KEYSTORE_PASS:-$(cat $HOME/workspace/android-keys/teste-muse-senha.txt)}
-ALIAS=${JARVIS_KEY_ALIAS:-teste-muse}
-$BT/apksigner sign --ks "$KEYSTORE" \
-  --ks-pass pass:$PASS --ks-key-alias "$ALIAS" --key-pass pass:$PASS \
-  --out build-manual/mix-2.1.8.apk build-manual/alinhado.apk
-$BT/apksigner verify --verbose build-manual/mix-2.1.8.apk | head -5
-ls -lh build-manual/mix-2.1.8.apk
-echo "APK pronto: build-manual/mix-2.1.8.apk"
+PASS=$(cat ~/workspace/android-keys/teste-muse-senha.txt)
+$BT/apksigner sign --ks ~/workspace/android-keys/teste-muse.keystore \
+  --ks-pass pass:$PASS --ks-key-alias teste-muse --key-pass pass:$PASS \
+  --out build-manual/mix-2.2.0.apk build-manual/alinhado.apk
+$BT/apksigner verify --verbose build-manual/mix-2.2.0.apk | head -5
+ls -lh build-manual/mix-2.2.0.apk
+echo "APK pronto: build-manual/mix-2.2.0.apk"

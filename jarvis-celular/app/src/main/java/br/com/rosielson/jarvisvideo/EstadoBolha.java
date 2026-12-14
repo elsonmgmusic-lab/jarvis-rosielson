@@ -54,7 +54,7 @@ public final class EstadoBolha {
         if (estado == null) return "Mix ouvindo";
         switch (estado) {
             case FALANDO: return "Mix falando";
-            case PAUSADO: return "Mix pausado — toque longo na bolinha para voltar";
+            case PAUSADO: return "Mix pausado — toque longo no personagem para voltar";
             case CONECTANDO: return "Mix conectando...";
             case PENSANDO: return "Mix trabalhando";
             case OLHANDO_TELA: return "Mix olhando a tela";
@@ -97,8 +97,33 @@ public final class EstadoBolha {
     public static boolean deveMostrarBolha(boolean jarvisLigadoPeloUsuario,
                                            boolean flutuanteHabilitado,
                                            boolean permissaoSobreposicao) {
-        return jarvisLigadoPeloUsuario && flutuanteHabilitado && permissaoSobreposicao;
+        return deveMostrarBolha(jarvisLigadoPeloUsuario, flutuanteHabilitado,
+                permissaoSobreposicao, false);
     }
+
+    /**
+     * O personagem flutuante aparece? Só fora do aplicativo (2.1.9):
+     * com o Mix aberto na frente, quem aparece é o personagem da
+     * tela principal — nunca os dois ao mesmo tempo. Ao sair do
+     * aplicativo ele pula para a tela; ao voltar, pula de volta e o
+     * flutuante some.
+     */
+    public static boolean deveMostrarBolha(boolean jarvisLigadoPeloUsuario,
+                                           boolean flutuanteHabilitado,
+                                           boolean permissaoSobreposicao,
+                                           boolean appEmPrimeiroPlano) {
+        return jarvisLigadoPeloUsuario && flutuanteHabilitado && permissaoSobreposicao
+                && !appEmPrimeiroPlano;
+    }
+
+    /** O aplicativo do Mix está na frente agora? (MainActivity escreve.) */
+    private static volatile boolean appEmPrimeiroPlano = true;
+
+    public static void definirAppEmPrimeiroPlano(boolean naFrente) {
+        appEmPrimeiroPlano = naFrente;
+    }
+
+    public static boolean appEmPrimeiroPlano() { return appEmPrimeiroPlano; }
 
     // ---------- vigia da bolinha (2.1.7) ----------
 
@@ -282,6 +307,13 @@ public final class EstadoBolha {
         return System.currentTimeMillis() <= gestoEspecialAteMs
                 ? gestoEspecial : PersonagemFlutuante.Gesto.NENHUM;
     }
+
+    /** Acompanhamento de tela em tempo real ativo? (indicador visível no personagem) */
+    private static volatile boolean acompanhandoTela = false;
+
+    public static void definirAcompanhandoTela(boolean ativo) { acompanhandoTela = ativo; }
+
+    public static boolean acompanhandoTela() { return acompanhandoTela; }
 
     /** Sons discretos de efeito (estalo/pulo): ligados por padrão. */
     private static volatile boolean sonsEfeito = true;
