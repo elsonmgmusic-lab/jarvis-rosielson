@@ -71,6 +71,34 @@ da revisão, aprovada pelo Rosielson em 14/12/2026). Compila e passa nos
 - O acompanhamento contínuo gasta mais bateria e mantém o aviso de
   gravação de tela do Android ligado até "para de olhar".
 
+### Revisão da Mix (14/12/2026)
+- A Mix revisou os commits da Etapa 1 (`324e41d`) e da Etapa 2
+  (`d40a994`) item a item contra os sintomas do teste da 2.2.1 e a
+  lista de regressão dos 17 erros antigos. Relatório completo:
+  `REVISAO-MIX-222.md` nesta pasta.
+- Confirmados no código: toque longo sem pausa acidental
+  (`GestoToque`), vigia por transcrição com `audioStreamEnd`, pausa
+  por voz só com o nome, foco por turno + buffer de 200 ms +
+  underruns registrados, tela inteira contínua com quadro novo em
+  1280 px, apontamento com espera de até 8 s e marcador corrigido,
+  registro de erros sem transcrições (`Privacidade`).
+- Parciais (só o POCO confirma): boca desenhada por código (sprites
+  desligados; prévia gerada pela Mix para julgamento antes do
+  teste), interrupção em dois tempos (pode somar ~0,45 s na dúvida),
+  nível do detector ainda pós-ganho.
+- Com a aprovação do Rosielson, a Mix compilou o código da 2.2.2,
+  rodou a suíte completa (**835 testes, todos aprovados**, sem
+  nenhum ajuste no código) e gerou o APK oficial
+  `mix-2.2.2.apk` (versionCode 20, mesma assinatura das versões
+  anteriores, 20.574.721 bytes, SHA-256
+  `dcc6ab6a0d7e129595ac2ab35f734d8e748dc0cbc33dc0a5b5f8a628fca025ab`).
+  A VM não tem emulador Android, então a prova foi estática
+  (pacote, versão, assinatura, permissões, atividade inicial,
+  recursos e bibliotecas conferidos) — a abertura e o comportamento
+  só o teste no POCO confirma.
+- Pendente: teste no POCO; release `v2.2.2` (passo manual do
+  Rosielson); confirmar nomes da escada `MODELOS_LIVE`.
+
 ## [2.2.1] — 2026-12-14
 
 ### Corrigido

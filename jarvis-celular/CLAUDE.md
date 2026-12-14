@@ -80,6 +80,16 @@ antes de qualquer trabalho de correção.
   correções viraram a **2.2.2** (versionCode 20); o resumo técnico está
   na seção "2.2.2" no fim deste mapa e o roteiro de teste no
   `PENDENCIAS.md`.
+- **Revisão da Mix e APK oficial (14/12/2026):** a Mix revisou as
+  Etapas 1 e 2 item a item (`REVISAO-MIX-222.md`): correções
+  confirmadas no código para toque/pausa, vigia, foco/buffer, tela
+  contínua e apontamento; boca e tempo real parciais até o POCO. Com
+  a aprovação do Rosielson, a Mix compilou o código, conferiu a
+  suíte (835 testes aprovados, sem ajustes) e gerou o APK oficial
+  `mix-2.2.2.apk` (mesma assinatura, SHA-256
+  `dcc6ab6a0d7e129595ac2ab35f734d8e748dc0cbc33dc0a5b5f8a628fca025ab`).
+  Próximos passos: teste no POCO e, depois de aprovado, a release
+  `v2.2.2` (passo manual do Rosielson).
 - Não trate nenhum item da revisão como testado no aparelho até o
   resultado ser registrado no `PENDENCIAS.md`.
 

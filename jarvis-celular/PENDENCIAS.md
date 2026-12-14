@@ -82,19 +82,30 @@ entra aqui depois do teste no POCO M8 5G.
 - [ ] Mandar o "Ver / copiar registro de erros" depois do teste. Na
   2.2.2 ele não traz mais as frases ditas, só o tamanho delas.
 
-### 2. Enviar a 2.2.2 ao GitHub e gerar o APK oficial — só com aprovação
+### 2. Enviar a 2.2.2 ao GitHub e gerar o APK oficial — feito, falta o POCO
 - **Aprovação:** em 14/12/2026 o Rosielson aprovou o resumo inteiro da
   Etapa 1 ("agora pode corrigir tudo"). As duas decisões abertas ficaram
   como o resumo sugeria: (1) consentir a tela inteira liga o
   acompanhamento contínuo até ele dizer "para de olhar"; (2) pausar por
   voz exige o nome ("Mix, pausa").
-- **Feito:** Etapa 2 implementada no código, suíte de lógica com 835 OK
-  (eram 794), versão 2.2.2 / versionCode 20 no `build-apk.sh` e no
-  aplicativo. Documentos atualizados.
-- **Falta:** o Rosielson aprovar o envio do código ao GitHub (o Claude
-  Code não faz push sem ordem) e a Mix ou o Rosielson gerar o APK com a
-  chave oficial — este PC não tem a chave, e APK com outra chave não
-  instala por cima do oficial.
+- **Feito:** Etapa 2 implementada e enviada ao GitHub (commit
+  `d40a994`). A Mix revisou as Etapas 1 e 2 item a item
+  (`REVISAO-MIX-222.md`) e, com a aprovação do Rosielson em
+  14/12/2026, compilou o código, rodou a suíte completa (**835
+  testes, todos aprovados**, sem ajustes no código) e gerou o APK
+  oficial `mix-2.2.2.apk` (versionCode 20, mesma assinatura das
+  versões anteriores, 20.574.721 bytes, SHA-256
+  `dcc6ab6a0d7e129595ac2ab35f734d8e748dc0cbc33dc0a5b5f8a628fca025ab`).
+  A VM da Mix não tem emulador Android: a prova foi estática
+  (pacote/versão/assinatura/permissões/atividade inicial/recursos).
+  Prévia da boca desenhada gerada para o Rosielson julgar junto do
+  teste.
+- **Falta:** o teste no POCO (item 1) e, depois dele aprovado, a
+  release `v2.2.2` (item 3).
+- [ ] Confirmar nomes válidos da escada `MODELOS_LIVE` e remover os
+  inexistentes (`gemini-4-live`/`gemini-3.8-live` não confirmados).
+- [ ] Boca: aprovar o visual no aparelho ou gerar sprites novos com
+  prévia aprovada.
 - **Atenção na assinatura:** o `build-apk.sh` assina com uma chave de
   caminho fixo do ambiente da Mix. Ele **não** lê as variáveis
   `JARVIS_KEYSTORE`/`JARVIS_KEYSTORE_PASS`/`JARVIS_KEY_ALIAS` que o mapa
