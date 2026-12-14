@@ -58,7 +58,14 @@ teste no POCO M8 5G.
   10 perguntas seguidas respondidas sem tocar no personagem, latência
   registrada ~2 s ou menos.
 
-### 2. Etapa 1 — análise do Claude Code aguardando resumo
+### 2. Etapa 1 — resumo entregue, aguardando aprovação do Rosielson
+- **Resumo entregue em 14/12/2026:**
+  [`RESUMO-ETAPA1-CLAUDE-CODE.md`](RESUMO-ETAPA1-CLAUDE-CODE.md) (3
+  critérios, 5 sintomas, 17 regressões, 7 problemas da 2.2.0, erros
+  P0–P3, ordem, plano da Etapa 2 e 6 perguntas). Suíte de lógica rodada
+  só para leitura: 794 OK. Nenhum código alterado. Falta o Rosielson
+  (ou a Mix, a pedido dele) conferir e aprovar o que corrigir, e
+  responder às perguntas (tela contínua, pausa com o nome, assinatura).
 - Roteiro em `REVISAO-CLAUDE-CODE.md`, com o adendo principal
   “Sintomas no teste da 2.2.1” (destaque dos três critérios de
   aceitação + 5 sintomas + lista de regressão dos 17 erros antigos).
@@ -113,8 +120,9 @@ teste no POCO M8 5G.
 
 ## Em andamento
 
-- **Correção com o Claude Code:** Etapa 1 (só análise) em
-  `REVISAO-CLAUDE-CODE.md`, aguardando o resumo voltar pelo Rosielson.
+- **Correção com o Claude Code:** Etapa 1 (só análise) concluída em
+  14/12/2026; resumo em `RESUMO-ETAPA1-CLAUDE-CODE.md`, aguardando a
+  aprovação do Rosielson.
   Etapa 2 (implementação) só começa após a aprovação dele. Teste da
   versão corrigida no aparelho pendente.
 

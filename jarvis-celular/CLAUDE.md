@@ -39,6 +39,7 @@ que vale para os dois deve ser espelhada nos dois mapas.
 - `README.md` — o que o aplicativo faz e como compilar.
 - `LIBS-E-RECURSOS.md` — bibliotecas e binários fora do snapshot de texto.
 - `REVISAO-CLAUDE-CODE.md` — roteiro em duas etapas para o Claude Code: Etapa 1 só análise e resumo; Etapa 2 correções somente após aprovação do Rosielson.
+- `RESUMO-ETAPA1-CLAUDE-CODE.md` — resumo da Etapa 1 entregue pelo Claude Code em 14/12/2026 (aguardando aprovação do Rosielson).
 
 ## Revisão em andamento
 
@@ -67,6 +68,11 @@ antes de qualquer trabalho de correção.
   mute/travamento no flutuante; flutuante ainda às vezes não
   responde/demora), a **lista de regressão** dos 17 erros antigos e os
   7 problemas originais do teste da 2.2.0.
+- **Etapa 1 concluída em 14/12/2026:** o resumo está em
+  [`RESUMO-ETAPA1-CLAUDE-CODE.md`](RESUMO-ETAPA1-CLAUDE-CODE.md). Achado
+  mais grave (P0, confirmado no código): o toque longo do personagem
+  flutuante nunca é cancelado, e um toque rápido pode pausar e desligar
+  a Live. Etapa 2 aguardando aprovação.
 - O **resumo volta pelo Rosielson**: ele lê o resumo do Claude Code, pode
   mandar para a Mix conferir e só então aprova o que corrigir. Nenhuma
   correção começa antes dessa aprovação.
