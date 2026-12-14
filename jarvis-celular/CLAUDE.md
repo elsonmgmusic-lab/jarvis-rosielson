@@ -19,7 +19,7 @@ virou **Mix** — o personagem do Rosielson (avatar de desenvolvedor em pé)
 mudou, para instalar por cima mantendo chaves e configurações). A palavra
 de ativação é "Mix"; "Jarvis" continua aceito como apelido.
 
-**Versão atual: 2.2.0** (versionCode 19). Android 10+ (minSdk 29), só
+**Versão atual: 2.2.1** (versionCode 19). Android 10+ (minSdk 29), só
 arm64-v8a (aparelho de teste: POCO M8 5G).
 
 **Relação com o projeto do PC:** são dois projetos irmãos neste repositório.
@@ -32,9 +32,10 @@ que vale para os dois deve ser espelhada nos dois mapas.
 **Documentos irmãos desta pasta:**
 
 - `PENDENCIAS.md` — o que falta fazer/testar no celular.
-- `CHANGELOG.md` — histórico de versões 1.0.0 → 2.2.0.
+- `CHANGELOG.md` — histórico de versões 1.0.0 → 2.2.1.
 - `README.md` — o que o aplicativo faz e como compilar.
 - `LIBS-E-RECURSOS.md` — bibliotecas e binários fora do snapshot de texto.
+- `REVISAO-CLAUDE-CODE.md` — roteiro de análise (sem alterar código) para o Claude Code revisar os problemas do teste real; o resumo volta pelo Rosielson.
 
 ## 2. Mapa de arquivos
 
@@ -216,3 +217,12 @@ Resumo — a lista viva fica no `PENDENCIAS.md`:
   por minuto da chave única).
 - Publicar a correção de duas etapas do editor de vídeo do PC (decisão
   pendente do Rosielson desde 13/12).
+
+
+## 2.2.1 — correções do teste real da 2.2.0
+
+- **Pausa só com comando explícito:** `Conversa.querPausarExplicito()` aceita apenas ordens claras (“pausa”, “fica quieto”, “fica em silêncio”, “fica calado”) com nome chamado ou janela aberta; “para de ouvir” desliga a escuta. Conversa ambiente, TV, terceiros, “espera” e “não é com você” não pausam. A ferramenta `pausar_conversa` só é honrada com comando explícito recente (janela de 10 s em `MainActivity`).
+- **Sessão quente no flutuante:** sair do app nunca silencia o microfone com o Mix ligado; `ServicoBolha` mantém serviço em primeiro plano com wake lock e vigia de sessão que cobra reconexão sem toque. `RedeReconexao` renova preventivamente em janela segura; `SessaoLive` registra latência `fimFala->primeiroAudio` e `fimFala->transcricaoFinal` (meta ~2 s).
+- **Tela sempre inteira:** acompanhamento sempre pede consentimento novo com `MediaProjectionConfig.createConfigForDefaultDisplay()` no Android 14+; token guardado não inicia acompanhamento. `CapturaLogica.classificarResize()` só classifica app único com evidência consistente; rotação recria o leitor sem novo consentimento; leitura avulsa reutiliza a sessão viva; troca de app é detectada por assinatura e fura a cota de análise.
+- **Áudio sem modo de ligação:** saída `USAGE_ASSISTANT`/`CONTENT_TYPE_SPEECH`, foco transitório com duck só durante a fala, limitador suave e nenhum aumento de volume do sistema. AEC/filtro de eco mantêm o barge-in.
+- **Personagem 2.2.1:** sprites regenerados do avatar da Mix da captura (bermuda + tênis), boca por sprites `boca_*.png` com histerese e escala 1,3x nas formas abertas; âncoras por pose em `PersonagemFlutuante.ancoraBoca()`. `EsperaPersonagem` gera gestos naturais de espera (olhar, postura, cruzar braços, alongar, agachar raro/pouso), cancelados na hora por conversa, chamada ou apontamento.

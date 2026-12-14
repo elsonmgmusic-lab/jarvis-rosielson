@@ -14,17 +14,29 @@ package br.com.rosielson.jarvisvideo;
  * foto); aberta, desenha o interior da boca conforme a amplitude do
  * áudio de saída — PCM real na Live e na voz do Gemini, envelope por
  * texto na voz do celular (que não expõe amplitude).
+ *
+ * 2.2.1: a boca vira sprite de canvas inteiro (boca_fechada/leve/
+ * media/aberta/o.png, alinhados ao personagem), escolhido pela
+ * amplitude suavizada com histerese (SeletorBoca). Sem os assets, o
+ * desenho oval discreto continua como reserva.
  */
 public final class PersonagemFlutuante {
 
     private PersonagemFlutuante() {}
 
-    // Boca na imagem do personagem desenhado (frações da largura/altura
-    // do sprite 580x866; todos os sprites alinhados pela boca na 2.1.9).
-    public static final double BOCA_X = 0.503;
-    public static final double BOCA_Y = 0.197;
-    /** Largura dos lábios como fração da largura da imagem. */
-    public static final double BOCA_LARGURA = 0.110;
+    // Boca dos sprites 2.2.1 (frações do canvas 580x866, metadados.json
+    // do asset; poses em pé alinhadas pela boca; apontar_esq espelha x).
+    public static final double BOCA_X = 0.508;
+    public static final double BOCA_Y = 0.153;
+    /** Largura da boca como fração da largura da imagem. */
+    public static final double BOCA_LARGURA = 0.066;
+    // Âncoras de boca das poses de espera fora do alinhamento padrão.
+    public static final double BOCA_ALONGAR_X = 0.402;
+    public static final double BOCA_ALONGAR_Y = 0.248;
+    public static final double BOCA_ALONGAR_LARGURA = 0.064;
+    public static final double BOCA_AGACHAR_X = 0.513;
+    public static final double BOCA_AGACHAR_Y = 0.449;
+    public static final double BOCA_AGACHAR_LARGURA = 0.064;
     /** Altura máxima da abertura como fração da largura dos lábios. */
     public static final double BOCA_ALTURA_MAX = 0.30;
     /** Abertura abaixo disto é boca fechada (fica a boca do desenho). */
@@ -126,6 +138,106 @@ public final class PersonagemFlutuante {
         return t * t * (3 - 2 * t);
     }
 
+    // ---------- boca por sprites (2.2.1) ----------
+
+    /** Formas da boca (sprites de canvas inteiro alinhados ao personagem). */
+    public enum Boca {
+        FECHADA("boca_fechada.png"),
+        LEVE("boca_leve.png"),
+        MEDIA("boca_media.png"),
+        ABERTA("boca_aberta.png"),
+        O("boca_o.png");
+
+        public final String arquivo;
+
+        Boca(String arquivo) { this.arquivo = arquivo; }
+
+        /** Variante do sprite de boca por pose (alongar/agachar têm as suas). */
+        public String arquivoParaPose(Pose pose) {
+            if (pose == Pose.ALONGAR) return arquivo.replace("boca_", "boca_alongar_");
+            if (pose == Pose.AGACHAR) return arquivo.replace("boca_", "boca_agachar_");
+            return arquivo;
+        }
+    }
+
+    /**
+     * Seletor da boca a partir da amplitude suavizada, com histerese
+     * (limiar de entrada maior que o de saída: não treme entre duas
+     * formas) e tempo mínimo por forma.
+     *
+     * A forma "o" (boca arredondada de vogais como "o"/"u"): só há
+     * amplitude, então o "o" sai de um platô sustentado — abertura
+     * moderada-alta (0.40–0.80) quase estável por >= 180 ms, o
+     * envelope estreito e sustentado das vogais arredondadas. Pico
+     * curto ou abertura crescente viram ABERTA, não "o".
+     */
+    public static final class SeletorBoca {
+        public static final long TEMPO_MIN_FORMA_MS = 50;
+        public static final long PLATO_O_MS = 180;
+
+        private Boca atual = Boca.FECHADA;
+        private long ultimaTrocaMs = -1;
+        private long platoDesdeMs = -1;
+        private double platoReferencia = 0;
+
+        public Boca atual() { return atual; }
+
+        /** Alimenta a amplitude (0..1) e devolve a forma da boca agora. */
+        public Boca atualizar(double amplitude, long agoraMs) {
+            return atualizarAbertura(amplitude, agoraMs);
+        }
+
+        /** Idem, já com a abertura suavizada (0..1) calculada fora. */
+        public Boca atualizarAbertura(double abertura, long agoraMs) {
+            double a = Math.max(0, Math.min(1, abertura));
+            Boca candidata = candidataPorHisterese(a);
+            // Platô sustentado -> "o" (só a partir de formas médias).
+            boolean emFaixaO = a >= 0.40 && a <= 0.80;
+            if (emFaixaO) {
+                if (platoDesdeMs < 0 || Math.abs(a - platoReferencia) > 0.12) {
+                    platoDesdeMs = agoraMs;
+                    platoReferencia = a;
+                }
+                if (agoraMs - platoDesdeMs >= PLATO_O_MS) candidata = Boca.O;
+            } else {
+                platoDesdeMs = -1;
+            }
+            if (atual == Boca.O && a >= 0.32 && a <= 0.86 && candidata != Boca.ABERTA) {
+                candidata = Boca.O; // segura o "o" até sair da faixa
+            }
+            if (candidata != atual
+                    && (ultimaTrocaMs < 0 || agoraMs - ultimaTrocaMs >= TEMPO_MIN_FORMA_MS)) {
+                atual = candidata;
+                ultimaTrocaMs = agoraMs;
+            }
+            return atual;
+        }
+
+        private Boca candidataPorHisterese(double a) {
+            switch (atual) {
+                case FECHADA:
+                    return a >= 0.16 ? Boca.LEVE : Boca.FECHADA;
+                case LEVE:
+                    if (a < 0.09) return Boca.FECHADA;
+                    return a >= 0.42 ? Boca.MEDIA : Boca.LEVE;
+                case MEDIA:
+                case O:
+                    if (a >= 0.70) return Boca.ABERTA;
+                    return a < 0.33 ? Boca.LEVE : Boca.MEDIA;
+                case ABERTA:
+                    return a < 0.58 ? Boca.MEDIA : Boca.ABERTA;
+                default:
+                    return Boca.FECHADA;
+            }
+        }
+
+        public void reiniciar() {
+            atual = Boca.FECHADA;
+            ultimaTrocaMs = -1;
+            platoDesdeMs = -1;
+        }
+    }
+
     /** Altura da abertura desenhada (px) para uma janela de larguraPx. */
     public static double alturaBocaPx(int larguraPx, double abertura) {
         return BOCA_LARGURA * larguraPx * BOCA_ALTURA_MAX * aberturaVisual(abertura);
@@ -221,10 +333,103 @@ public final class PersonagemFlutuante {
         return new double[]{x * larguraPx, BOCA_Y * alturaPx, BOCA_LARGURA * larguraPx};
     }
 
+    /**
+     * Âncora da boca por pose: {x, y, largura} em frações do canvas.
+     * Alongar/agachar têm boca fora do padrão; apontar espelhado vira 1-x.
+     */
+    public static double[] ancoraBoca(Pose pose, boolean espelhado) {
+        if (pose == Pose.ALONGAR) {
+            return new double[]{BOCA_ALONGAR_X, BOCA_ALONGAR_Y, BOCA_ALONGAR_LARGURA};
+        }
+        if (pose == Pose.AGACHAR) {
+            return new double[]{BOCA_AGACHAR_X, BOCA_AGACHAR_Y, BOCA_AGACHAR_LARGURA};
+        }
+        double x = espelhado ? (1.0 - BOCA_X) : BOCA_X;
+        return new double[]{x, BOCA_Y, BOCA_LARGURA};
+    }
+
+    /** Posição da boca em px para uma pose (reserva oval e escala). */
+    public static double[] posicaoBocaPx(int larguraPx, int alturaPx,
+                                         Pose pose, boolean espelhado) {
+        double[] a = ancoraBoca(pose, espelhado);
+        return new double[]{a[0] * larguraPx, a[1] * alturaPx, a[2] * larguraPx};
+    }
+
+    /**
+     * Escala de visibilidade do overlay de boca: o sprite aberto tem só
+     * ~23 px no canvas 866 — no flutuante fica sutil demais. Formas
+     * abertas ganham ~1,3x em torno da âncora (centro preservado, sem
+     * cobrir bigode/queixo); fechada é transparente e fica 1,0.
+     */
+    public static double escalaBoca(Boca forma) {
+        if (forma == null) return 1.0;
+        switch (forma) {
+            case LEVE:
+                return 1.15;
+            case MEDIA:
+            case ABERTA:
+            case O:
+                return 1.30;
+            default:
+                return 1.0;
+        }
+    }
+
+    /**
+     * Retângulo de desenho do overlay de boca (canvas inteiro) escalado
+     * em torno da âncora da pose: {esquerda, topo, direita, baixo}.
+     * A âncora mapeia nela mesma — o centro da boca não anda.
+     */
+    public static double[] retanguloBocaEscalado(int larguraPx, int alturaPx,
+                                                 Pose pose, boolean espelhado, Boca forma) {
+        double[] ancora = posicaoBocaPx(larguraPx, alturaPx, pose, espelhado);
+        double f = escalaBoca(forma);
+        double ax = ancora[0];
+        double ay = ancora[1];
+        return new double[]{ax - ax * f, ay - ay * f,
+                ax + (larguraPx - ax) * f, ay + (alturaPx - ay) * f};
+    }
+
     // ---------- poses desenhadas (2.1.9) ----------
 
     /** Sprites do personagem desenhado (assets/personagem*.png). */
-    public enum Pose { BASE, APONTAR, EXPLICAR, POSITIVO }
+    public enum Pose { BASE, APONTAR, EXPLICAR, POSITIVO, ESPERA_CRUZAR, ALONGAR, AGACHAR }
+
+    /** Arquivo do sprite da pose (apontar espelhado usa o sprite próprio). */
+    public static String arquivoPose(Pose pose, boolean espelhado) {
+        if (pose == null) return "personagem.png";
+        switch (pose) {
+            case APONTAR:
+                return espelhado ? "personagem_apontar_esq.png" : "personagem_apontar.png";
+            case EXPLICAR:
+                return "personagem_explicar.png";
+            case POSITIVO:
+                return "personagem_positivo.png";
+            case ESPERA_CRUZAR:
+                return "personagem_espera_cruzar.png";
+            case ALONGAR:
+                return "personagem_alongar.png";
+            case AGACHAR:
+                return "personagem_agachar.png";
+            default:
+                return "personagem.png";
+        }
+    }
+
+    /** Pose de espera correspondente ao gesto ocioso (null = só transformação). */
+    public static Pose poseParaEspera(EsperaPersonagem.GestoEspera gesto) {
+        if (gesto == null) return null;
+        switch (gesto) {
+            case CRUZAR_BRACOS:
+                return Pose.ESPERA_CRUZAR;
+            case ALONGAR:
+                return Pose.ALONGAR;
+            case AGACHAR:
+                return Pose.AGACHAR;
+            default:
+                return null;
+        }
+    }
 
     /**
      * Pose do sprite para o gesto atual: apontando usa o braço

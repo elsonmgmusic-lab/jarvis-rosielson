@@ -197,17 +197,18 @@ public final class LiveProtocolo {
                 .append(JsonMini.escapar(instrucao)).append("\"}]},");
         if (completo) {
             sb.append("\"tools\":[{\"functionDeclarations\":").append(FerramentasLive.declaracoesJson()).append("}],");
-            // VAD para duplex tipo ligação (2.1.6): início de fala em
+            // VAD para duplex tipo ligação (2.1.6; silêncio menor na
+            // 2.2.1 para a resposta sair em ~2 s): início de fala em
             // sensibilidade alta (o turno dele abre na hora, inclusive
             // interrompendo), fim de fala equilibrado (sensibilidade
-            // baixa + 900 ms de silêncio) para não cortar ele no meio
+            // baixa + 650 ms de silêncio) para não cortar ele no meio
             // de uma frase com pausa, e prefixo de 300 ms para o
             // começo da fala não se perder. Turno que mesmo assim não
-            // fechar é forçado pela vigia (activityEnd).
+            // fechar é forçado pela vigia (activityEnd) em ~2 s.
             sb.append("\"realtimeInputConfig\":{\"automaticActivityDetection\":{")
                     .append("\"startOfSpeechSensitivity\":\"START_SENSITIVITY_HIGH\",")
                     .append("\"endOfSpeechSensitivity\":\"END_SENSITIVITY_LOW\",")
-                    .append("\"prefixPaddingMs\":300,\"silenceDurationMs\":900}},");
+                    .append("\"prefixPaddingMs\":300,\"silenceDurationMs\":650}},");
         }
         // Idioma fixado em pt-BR nas transcrições (2.1.5): sem isso, o
         // modelo transcreveu turnos em chinês/espanhol no teste real.

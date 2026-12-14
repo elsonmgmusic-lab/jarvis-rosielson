@@ -54,3 +54,41 @@ senha). Ela fica guardada com a Mix; o certificado público é
 `198f480bd12a093922354806baf7857749d25735a84e5dd2abb3f6d75d9ba6ce`
 (CN=Rosielson). APK compilado com outra chave não instala por cima do
 oficial — por isso as releases oficiais saem dos builds da Mix.
+
+## Recursos do personagem 2.2.1 (binários fora do snapshot)
+
+Sprites gerados a partir do avatar da Mix da captura (referência em `personagem-221/ref-avatar-mix.png` no workspace da Mix), canvas 580×866 transparente, bermuda + tênis. O snapshot de texto não carrega PNG; os hashes abaixo identificam os binários usados no APK 2.2.1.
+
+| Arquivo | SHA-256 |
+|---|---|
+| `app/src/main/assets/personagem.png` | `5480ef183b457d5bae95f02b025ef0e4418b3a2ac2656d3bbe3ab387e0ce3647` |
+| `app/src/main/assets/personagem_agachar.png` | `9fae21fc6f7a549978e434e815a469d45897731336cce055d4e6a1792df9a4b7` |
+| `app/src/main/assets/personagem_alongar.png` | `e23458f955c6ea2d5ada6d5a1fbf5c494980dbc8e91d2a494b3915d51620ffe3` |
+| `app/src/main/assets/personagem_apontar.png` | `5636af4be383258dfa77746f056f94c5c4b4e7679bcff490c92bd46c7136e9e5` |
+| `app/src/main/assets/personagem_apontar_esq.png` | `ee8b3f5c8ca0c33ac0a39a104c388669d6e9484e2813813e223ac8a4bc155ada` |
+| `app/src/main/assets/personagem_espera_cruzar.png` | `f5224db6bd5843e9ebb3db57eaca126b23f961b67bd59fabcad37a6a3d7340ce` |
+| `app/src/main/assets/personagem_explicar.png` | `49f2d5c4aa7f6ecb6a4d8c752d044cd15919ed498b47ac9264a206b5bc8a3a28` |
+| `app/src/main/assets/personagem_positivo.png` | `74b55bfb1874a01205cf5760db78b304595139f8e51d57ec43a9bb5f6e17dfb2` |
+| `app/src/main/assets/boca_aberta.png` | `8c465aac1c474000c25a1366f0333b45b29c3e0bee02524e2221d60657ce1fb9` |
+| `app/src/main/assets/boca_agachar_aberta.png` | `b24b471fc6b6bb63b09f207bfe85f79a0f873cfd6c67b28a19f5bae3b8b3979d` |
+| `app/src/main/assets/boca_agachar_fechada.png` | `303a62f41f1077f437fe579c677f24287ae2b398d724ac87854ac65dd06680ea` |
+| `app/src/main/assets/boca_agachar_leve.png` | `2cddd49a98d60b19eef580bea7ff5fbbd725c02cb87557a93a283478becec0c9` |
+| `app/src/main/assets/boca_agachar_media.png` | `92b37cba4548c363bd8eaa81bf6b4cdc42a644e98f15a4cee7df28caf414c35c` |
+| `app/src/main/assets/boca_agachar_o.png` | `6ce76fdf128d8e7dbf979c05e98351f1686d7a14145f7644c86fd103c1b15086` |
+| `app/src/main/assets/boca_alongar_aberta.png` | `680a9f21931762c549e2f23ef8d5d4cc6ba70b8c10d8876376441000e1ae91e5` |
+| `app/src/main/assets/boca_alongar_fechada.png` | `303a62f41f1077f437fe579c677f24287ae2b398d724ac87854ac65dd06680ea` |
+| `app/src/main/assets/boca_alongar_leve.png` | `4cde95c319da63c0905904d463c416d09dae329ca76b9dcc8296e44a5dc888f2` |
+| `app/src/main/assets/boca_alongar_media.png` | `b2b2ce18389dcd146f3b26b6dd5b652ea28e226f4dbcaad996aeca3079395fd7` |
+| `app/src/main/assets/boca_alongar_o.png` | `728da1caeeee10b3ab67486108c1e2633303c4abc27d49d7367178ebbf1d9fa2` |
+| `app/src/main/assets/boca_fechada.png` | `303a62f41f1077f437fe579c677f24287ae2b398d724ac87854ac65dd06680ea` |
+| `app/src/main/assets/boca_leve.png` | `d61362dcfc8b5a760612130aaa9187d625ccd0c9052460f39ad10b531be45fe3` |
+| `app/src/main/assets/boca_media.png` | `43fc1261c7d29560bf335f090dbacca3791944ee337ff4df00ef32cc021c05ca` |
+| `app/src/main/assets/boca_o.png` | `f9606a383ac1d6ec2610081877b57c6873726298111a9a55bec0aff37ebb67a3` |
+| `app/src/main/res/drawable-nodpi/ic_launcher_foreground.png` | `1d23f2e8c2886187672b641599ada80f4d1313790ab1fd1801a03488269e4f84` |
+| `app/src/main/res/mipmap-hdpi/ic_launcher.png` | `39076fb635b71bc1400c1a4b5376b5d439e63b12a25b283088913934c9b96cb5` |
+| `app/src/main/res/mipmap-mdpi/ic_launcher.png` | `35674da3fe3efbbe757474253c9254c72feea65fce3d17b6cf4e3d9251e74236` |
+| `app/src/main/res/mipmap-xhdpi/ic_launcher.png` | `34d4c7317fac9d6db2b68afc2dcfab4d577cbaa476158ddcaf861e22e4c77d97` |
+| `app/src/main/res/mipmap-xxhdpi/ic_launcher.png` | `5f18e23874d4bab14faee7cea722ef0c2399d2f00f8840ae57fefc10f4cd2e2a` |
+| `app/src/main/res/mipmap-xxxhdpi/ic_launcher.png` | `98218209c227bba899d74ea5715bc7b67481a9224c85bf6aa409afee7f3723ff` |
+
+Metadados de alinhamento da boca: `personagem-221/metadados.json` no workspace da Mix; constantes no código: `BOCA_X=0.508`, `BOCA_Y=0.153`, `BOCA_LARGURA=0.066`, `PROPORCAO=580/866`.

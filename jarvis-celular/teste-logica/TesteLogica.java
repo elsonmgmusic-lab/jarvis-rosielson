@@ -36,6 +36,7 @@ import br.com.rosielson.jarvisvideo.CopiaTela;
 import br.com.rosielson.jarvisvideo.VigiaTurno;
 import br.com.rosielson.jarvisvideo.CapturaLogica;
 import br.com.rosielson.jarvisvideo.AcompanhamentoTela;
+import br.com.rosielson.jarvisvideo.EsperaPersonagem;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -762,8 +763,8 @@ public class TesteLogica {
         conferir(setup.contains("\"startOfSpeechSensitivity\":\"START_SENSITIVITY_HIGH\"")
                 && setup.contains("\"endOfSpeechSensitivity\":\"END_SENSITIVITY_LOW\"")
                 && setup.contains("\"prefixPaddingMs\":300")
-                && setup.contains("\"silenceDurationMs\":900"),
-                "live 2.1.6: VAD abre rapido e nao corta ele no meio da frase");
+                && setup.contains("\"silenceDurationMs\":650"),
+                "live 2.2.1: VAD abre rapido e fecha em 650ms (resposta em ~2s)");
         conferir(LiveProtocolo.montarActivityEnd().equals("{\"realtimeInput\":{\"activityEnd\":{}}}"),
                 "live 2.1.6: activityEnd fecha o turno dele (vigia de turno)");
         conferir(setup.contains("\"name\":\"que_horas_sao\""), "live 2.1: setup declara que_horas_sao");
@@ -1605,28 +1606,44 @@ public class TesteLogica {
             conferir(!c.podeOuvirAgora() && c.estado() == Conversa.Estado.DESLIGADO,
                     "botão 2.1.3: desligar fecha o microfone");
             c.ligar(t);
-            String[] pausas = {
+            // 2.2.1: pausa por intenção REMOVIDA — frases de terceiros/
+            // espera/ambiente nunca pausam; só comando explícito pausa.
+            String[] naoPausam221 = {
                     "tô falando com outra pessoa aqui", "espera que eu tô conversando aqui",
                     "não é com você não", "segura aí um minuto", "deixa eu falar aqui rapidinho",
                     "Mix, tô falando com outra pessoa", "para um pouco", "só um minuto",
-                    "aguenta aí", "não tô falando com você", "espera aí", "tô conversando com ele aqui"};
+                    "aguenta aí", "não tô falando com você", "espera aí", "tô conversando com ele aqui",
+                    "espera", "não é com você", "ele tá falando com outra pessoa"};
+            int pausouIndevido = 0;
+            for (String p : naoPausam221) {
+                Conversa cc = new Conversa();
+                cc.definirExigirNome(false);
+                cc.ligar(t);
+                Conversa.Decisao d = cc.processarFala(p, t + 1000);
+                if (d.tipo == Conversa.TipoDecisao.PAUSAR_CONVERSA || cc.pausadoConversa()) pausouIndevido++;
+            }
+            conferir(pausouIndevido == 0,
+                    "pausa 2.2.1: intenção/terceiros/espera nunca pausam (" + pausouIndevido + " indevidas)");
+            String[] pausasExplicitas = {
+                    "Mix, pausa", "pausa", "fica quieto", "Mix, fica quieto",
+                    "fica em silêncio", "pausar", "fica quieta"};
             int pausou = 0;
-            for (String p : pausas) {
+            for (String p : pausasExplicitas) {
                 Conversa cc = new Conversa();
                 cc.definirExigirNome(false);
                 cc.ligar(t);
                 Conversa.Decisao d = cc.processarFala(p, t + 1000);
                 if (d.tipo == Conversa.TipoDecisao.PAUSAR_CONVERSA && cc.pausadoConversa()) pausou++;
             }
-            conferir(pausou == pausas.length,
-                    "pausa 2.1.3: 12 variações de pausa entendidas (" + pausou + "/12)");
+            conferir(pausou == pausasExplicitas.length,
+                    "pausa 2.2.1: comandos explícitos pausam (" + pausou + "/" + pausasExplicitas.length + ")");
             Conversa cp = new Conversa();
             cp.definirExigirNome(false);
             cp.ligar(t);
-            cp.processarFala("tô falando com outra pessoa aqui", t + 1000);
+            cp.processarFala("Mix, pausa", t + 1000);
             Conversa.Decisao ignorada = cp.processarFala("tira as pausas desse vídeo", t + 2000);
             conferir(ignorada.tipo == Conversa.TipoDecisao.IGNORAR && cp.pausadoConversa(),
-                    "pausa 2.1.3: pausado ignora comandos da conversa com a outra pessoa");
+                    "pausa 2.2.1: pausado ignora comandos (só escuta a volta)");
             String[] voltas = {"voltei", "Mix, voltei", "pronto, pode falar",
                     "Mix, continua", "tô de volta", "cheguei", "volta a conversa"};
             int voltou = 0;
@@ -1634,29 +1651,31 @@ public class TesteLogica {
                 Conversa cc = new Conversa();
                 cc.definirExigirNome(false);
                 cc.ligar(t);
-                cc.processarFala("tô falando com outra pessoa", t + 1000);
+                cc.processarFala("fica quieto", t + 1000);
                 Conversa.Decisao d = cc.processarFala(v, t + 2000);
                 if (d.tipo == Conversa.TipoDecisao.RETOMAR_CONVERSA && !cc.pausadoConversa()) voltou++;
             }
             conferir(voltou == voltas.length,
-                    "pausa 2.1.3: 7 variações de retomada entendidas (" + voltou + "/7)");
+                    "pausa 2.2.1: retomada continua clara (" + voltou + "/7)");
             Conversa ca = new Conversa();
             ca.definirExigirNome(false);
             ca.ligar(t);
             Conversa.Decisao amb = ca.processarFala("espera, corta de 10 a 20 segundos", t + 1000);
-            conferir(amb.tipo == Conversa.TipoDecisao.PERGUNTAR_PAUSA,
-                    "pausa 2.1.3: 'espera, corta...' pergunta antes de pausar");
+            conferir(amb.tipo == Conversa.TipoDecisao.PEDIR_CONFIRMACAO
+                            && amb.resultado != null
+                            && amb.resultado.acao == ComandoVoz.Acao.CORTAR_REMOVER
+                            && !ca.pausadoConversa(),
+                    "pausa 2.2.1: 'espera, corta...' é comando (sem pergunta de pausa)");
+            ca.iniciouFala(); ca.terminouDeFalar(t + 1500); // pergunta de confirmação falada
             Conversa.Decisao nao = ca.processarFala("não", t + 2000);
-            conferir(nao.tipo == Conversa.TipoDecisao.PEDIR_CONFIRMACAO
-                            && nao.resultado != null
-                            && nao.resultado.acao == ComandoVoz.Acao.CORTAR_REMOVER,
-                    "pausa 2.1.3: 'não' à pergunta executa o corte que ele queria");
+            conferir(nao.tipo == Conversa.TipoDecisao.CONFIRMACAO_NAO,
+                    "pausa 2.2.1: 'não' cancela a confirmação do corte");
             Conversa cn = new Conversa();
             cn.definirExigirNome(false);
             cn.ligar(t);
             Conversa.Decisao normal = cn.processarFala("tira as pausas", t + 1000);
             conferir(normal.tipo != Conversa.TipoDecisao.PAUSAR_CONVERSA,
-                    "pausa 2.1.3: comando normal não pausa por engano");
+                    "pausa 2.2.1: comando normal não pausa por engano");
         }
 
         // ===== 2.1.3: intenção coloquial em todos os comandos =====
@@ -2009,33 +2028,36 @@ public class TesteLogica {
             }
             conferir(falsos == 0,
                     "pausa 2.1.5: conversa COM o Mix nunca pausa (" + falsos + " falsos)");
-            String[] pausas215 = {
+            // 2.2.1: as antigas "pausas verdadeiras" por intenção não
+            // pausam mais; quem pausa é o comando explícito.
+            String[] intencoes215 = {
                     "tô falando com outra pessoa aqui", "espera que eu tô conversando aqui",
                     "não é com você não", "segura aí um minuto", "deixa eu falar aqui rapidinho",
                     "Mix, tô falando com outra pessoa", "para um pouco", "só um minuto",
                     "aguenta aí", "não tô falando com você", "espera aí", "tô conversando com ele aqui",
                     "tô falando com outra pessoa, depois te pergunto"};
             int pausou215 = 0;
-            for (String frase : pausas215) {
+            for (String frase : intencoes215) {
                 Conversa c = new Conversa();
                 c.definirExigirNome(false);
                 c.ligar(t);
                 Conversa.Decisao d = c.processarFala(frase, t + 1000);
                 if (d.tipo == Conversa.TipoDecisao.PAUSAR_CONVERSA) pausou215++;
             }
-            conferir(pausou215 == pausas215.length,
-                    "pausa 2.1.5: pausa verdadeira continua pausando (" + pausou215 + "/"
-                            + pausas215.length + ")");
+            conferir(pausou215 == 0,
+                    "pausa 2.2.1: intenção não pausa mais (" + pausou215 + " indevidas)");
             String fPausa = "deixa eu te perguntar uma coisa porque eu to te falando aqui";
             conferir(Conversa.ehFalaDirigidaAoMix(fPausa, fPausa.split(" "))
                             && !Conversa.temContextoOutraPessoa(fPausa, fPausa.split(" ")),
                     "pausa 2.1.5: guarda reconhece fala dirigida ao Mix sem outra pessoa");
             String declaracoes215 = FerramentasLive.declaracoesJson();
-            conferir(declaracoes215.contains("NUNCA chame quando ele estiver falando COM você")
-                            && declaracoes215.contains("Na dúvida, NÃO pause"),
-                    "pausa 2.1.5: função pausar_conversa traz a guarda contra pausa falsa");
-            conferir(persona215.contains("NUNCA pause quando ele estiver falando COM você"),
-                    "pausa 2.1.5: persona traz a guarda contra pausa falsa");
+            conferir(declaracoes215.contains("SÓ chame com comando EXPLÍCITO")
+                            && declaracoes215.contains("NUNCA chame por intenção")
+                            && declaracoes215.contains("ignora chamadas sem comando explícito recente"),
+                    "pausa 2.2.1: função pausar_conversa exige comando explícito");
+            conferir(persona215.contains("só chame pausar_conversa com comando EXPLÍCITO")
+                            && persona215.contains("NUNCA pause por intenção"),
+                    "pausa 2.2.1: persona exige comando explícito para pausar");
 
             // --- configuração sempre chama a função ---
             conferir(declaracoes215.contains("SEMPRE chame esta função para qualquer pedido de configuração")
@@ -2272,30 +2294,30 @@ public class TesteLogica {
             VigiaTurno.Vigia vigia = new VigiaTurno.Vigia();
             vigia.transcricaoUsuario("que horas são", 1000);
             vigia.nivelFalaUsuario(false, 1100);
-            conferir(vigia.avaliar(2199) == VigiaTurno.Acao.NADA,
-                    "vigia 2.1.6: dentro do silêncio de fim de fala não força nada");
-            conferir(vigia.avaliar(8199) == VigiaTurno.Acao.NADA
-                            && vigia.avaliar(8200) == VigiaTurno.Acao.FORCAR_FIM_TURNO,
-                    "vigia 2.1.6: 6s sem resposta força o fim do turno");
-            conferir(vigia.avaliar(14199) == VigiaTurno.Acao.NADA
-                            && vigia.avaliar(14200) == VigiaTurno.Acao.RECONECTAR,
-                    "vigia 2.1.6: mais 6s sem resposta reconecta a sessão");
+            conferir(vigia.avaliar(1699) == VigiaTurno.Acao.NADA,
+                    "vigia 2.2.1: dentro do silêncio de fim de fala não força nada");
+            conferir(vigia.avaliar(3699) == VigiaTurno.Acao.NADA
+                            && vigia.avaliar(3700) == VigiaTurno.Acao.FORCAR_FIM_TURNO,
+                    "vigia 2.2.1: 2s sem resposta força o fim do turno");
+            conferir(vigia.avaliar(8699) == VigiaTurno.Acao.NADA
+                            && vigia.avaliar(8700) == VigiaTurno.Acao.RECONECTAR,
+                    "vigia 2.2.1: mais 5s sem resposta reconecta a sessão");
             // modelo respondeu: vigia desarma
             vigia.transcricaoUsuario("e amanhã?", 20000);
             vigia.nivelFalaUsuario(false, 20100);
             vigia.atividadeModelo(21000);
             conferir(vigia.avaliar(60000) == VigiaTurno.Acao.NADA,
-                    "vigia 2.1.6: resposta do modelo desarma a vigia");
+                    "vigia 2.2.1: resposta do modelo desarma a vigia");
             // eco não é turno dele
             vigia.transcricaoUsuario("tô ouvindo sim", 70000);
             vigia.turnoIgnorado();
             conferir(vigia.avaliar(120000) == VigiaTurno.Acao.NADA,
-                    "vigia 2.1.6: turno de eco ignorado não força nem reconecta");
+                    "vigia 2.2.1: turno de eco ignorado não força nem reconecta");
             // ele ainda falando: nunca força no meio da frase
             vigia.transcricaoUsuario("me conta uma história longa", 130000);
             vigia.nivelFalaUsuario(true, 140000);
             conferir(vigia.avaliar(150000) == VigiaTurno.Acao.NADA,
-                    "vigia 2.1.6: ele falando não é interrompido pela vigia");
+                    "vigia 2.2.1: ele falando não é interrompido pela vigia");
         }
 
         // ===== 2.1.6: captura de tela (códigos, repetição, quadro preto) =====
@@ -2486,22 +2508,24 @@ public class TesteLogica {
             conferir(envelopeTexto.length > 5 && temPausa,
                     "personagem 2.1.8: envelope do texto fecha a boca nas pausas");
             double[] boca = PersonagemFlutuante.posicaoBocaPx(580, 866);
-            conferir(Math.abs(boca[0] - 291.7) < 1 && Math.abs(boca[1] - 170.6) < 1
-                            && Math.abs(boca[2] - 63.8) < 1,
-                    "personagem 2.1.9: boca no ponto medido do personagem desenhado");
+            conferir(Math.abs(boca[0] - 580 * 0.508) < 1 && Math.abs(boca[1] - 866 * 0.153) < 1
+                            && Math.abs(boca[2] - 580 * 0.066) < 1,
+                    "personagem 2.2.1: boca na âncora dos metadados (0.508/0.153/0.066)");
             double[] bocaEsp = PersonagemFlutuante.posicaoBocaPx(580, 866, true);
-            conferir(Math.abs(bocaEsp[0] - (580 - 291.7)) < 1,
-                    "personagem 2.1.9: boca acompanha o sprite espelhado");
+            conferir(Math.abs(bocaEsp[0] - 580 * 0.492) < 1,
+                    "personagem 2.2.1: boca espelhada em 0.492 (apontar_esq)");
+            conferir(PersonagemFlutuante.PROPORCAO == 580.0 / 866.0,
+                    "personagem 2.2.1: proporção 580/866 inalterada");
             conferir(PersonagemFlutuante.aberturaVisual(0.05) == 0
                             && PersonagemFlutuante.aberturaVisual(0.10) == 0
                             && PersonagemFlutuante.aberturaVisual(1.0) == 1.0
                             && PersonagemFlutuante.aberturaVisual(0.55) > 0.3
                             && PersonagemFlutuante.aberturaVisual(0.55) < 0.7,
                     "boca 2.1.9: zona morta fecha a boca e a curva é suave");
-            conferir(PersonagemFlutuante.alturaBocaPx(580, 1.0) <= 580 * 0.110 * 0.30 + 0.01
+            conferir(PersonagemFlutuante.alturaBocaPx(580, 1.0) <= 580 * 0.066 * 0.30 + 0.01
                             && PersonagemFlutuante.alturaBocaPx(580, 0.05) == 0
-                            && PersonagemFlutuante.larguraAberturaPx(580, 1.0) < 63.8,
-                    "boca 2.1.9: abertura menor que os lábios, sem borrão");
+                            && PersonagemFlutuante.larguraAberturaPx(580, 1.0) < 580 * 0.066,
+                    "boca 2.2.1: abertura menor que os lábios, sem borrão");
             double fechada = aberta;
             for (int i = 0; i < 8; i++) fechada = PersonagemFlutuante.aberturaBoca(0.0, fechada);
             conferir(fechada < 0.15,
@@ -2690,6 +2714,323 @@ public class TesteLogica {
                                     .texto.equals("guiado")
                             && FerramentasLive.declaracoesJson().contains("acompanhar_tela"),
                     "tempo real 2.2.0: função acompanhar_tela declarada e roteada");
+
+
+        // ===== 2.2.1: pausa explícita, sessão quente, tela inteira, áudio, boca, espera =====
+        {
+            long t = 5_000_000L;
+            // A) pausa explícita: dirigida ao Mix; ambiente sem nome/janela não pausa
+            Conversa cAmb = new Conversa();
+            cAmb.ligar(t);
+            Conversa.Decisao dAmb = cAmb.processarFala("pausa", t + Conversa.JANELA_CONVERSA_MS + 5000);
+            conferir(dAmb.tipo != Conversa.TipoDecisao.PAUSAR_CONVERSA && !cAmb.pausadoConversa(),
+                    "2.2.1 A: 'pausa' ambiente fora da janela e sem nome não pausa");
+            Conversa cNome = new Conversa();
+            cNome.ligar(t);
+            Conversa.Decisao dNome = cNome.processarFala("Mix, pausa",
+                    t + Conversa.JANELA_CONVERSA_MS + 5000);
+            conferir(dNome.tipo == Conversa.TipoDecisao.PAUSAR_CONVERSA && cNome.pausadoConversa(),
+                    "2.2.1 A: 'Mix, pausa' pausa mesmo fora da janela");
+            Conversa.Decisao dPara = cNome.processarFala("para de ouvir",
+                    t + Conversa.JANELA_CONVERSA_MS + 6000);
+            conferir(dPara.tipo == Conversa.TipoDecisao.PAUSAR
+                            && cNome.estado() == Conversa.Estado.PAUSADO,
+                    "2.2.1 A: 'para de ouvir' na pausa desliga a escuta");
+            conferir(Conversa.querPararDeOuvirExplicito("para de ouvir",
+                            "para de ouvir".split(" "), false)
+                            && !Conversa.querPausarExplicito("to falando com outra pessoa",
+                            "to falando com outra pessoa".split(" "), true, true)
+                            && Conversa.querPausarExplicito("fica quieto",
+                            "fica quieto".split(" "), false, true)
+                            && !Conversa.querPausarExplicito("pausa, corta de 10 a 20 segundos",
+                            "pausa corta de 10 a 20 segundos".split(" "), true, true),
+                    "2.2.1 A: explícito sim; intenção e comando com 'pausa' não");
+            conferir(Conversa.comandoExplicitoRecente(t + 9000, t)
+                            && !Conversa.comandoExplicitoRecente(t + 11000, t)
+                            && !Conversa.comandoExplicitoRecente(t, 0),
+                    "2.2.1 A: ferramenta de pausa exige comando explícito recente");
+
+            // B) vigia por nível, latência, renovação preventiva, sessão zumbi
+            VigiaTurno.Vigia vNivel = new VigiaTurno.Vigia();
+            vNivel.nivelFalaUsuario(true, 1000);
+            vNivel.nivelFalaUsuario(true, 1399);
+            conferir(!vNivel.turnoAberto(), "2.2.1 B: pico curto de nível não abre turno");
+            vNivel.nivelFalaUsuario(true, 1400);
+            conferir(vNivel.turnoAberto() && vNivel.turnoPorNivel(),
+                    "2.2.1 B: fala sustentada abre o turno mesmo sem transcrição");
+            vNivel.nivelFalaUsuario(false, 1500);
+            conferir(vNivel.avaliar(4200) == VigiaTurno.Acao.FORCAR_FIM_TURNO,
+                    "2.2.1 B: turno por nível sem resposta força o fim do turno");
+            VigiaTurno.MedidorLatencia med = new VigiaTurno.MedidorLatencia();
+            med.fimDaFala(10000);
+            med.transcricao(10400);
+            VigiaTurno.MedidorLatencia.Resultado rOk = med.primeiroAudio(11500);
+            conferir(rOk.latenciaAudioMs == 1500 && rOk.latenciaTranscricaoMs == 400
+                            && rOk.dentroDaMeta,
+                    "2.2.1 B: latência dentro da meta de 2s medida por turno");
+            med.reiniciar();
+            med.fimDaFala(20000);
+            VigiaTurno.MedidorLatencia.Resultado rSem = med.primeiroAudio(23500);
+            conferir(!rSem.dentroDaMeta && rSem.motivo.contains("sem transcrição"),
+                    "2.2.1 B: estouro sem transcrição registra o motivo");
+            med.reiniciar();
+            med.fimDaFala(30000);
+            med.transcricao(31900);
+            VigiaTurno.MedidorLatencia.Resultado rLenta = med.primeiroAudio(33000);
+            conferir(!rLenta.dentroDaMeta && rLenta.motivo.contains("transcrição lenta"),
+                    "2.2.1 B: estouro por transcrição lenta registra o motivo");
+            conferir(RedeReconexao.deveRenovarSessao(9 * 60000, false, false, 5000, false, 0)
+                            && !RedeReconexao.deveRenovarSessao(9 * 60000, true, false, 5000, false, 0)
+                            && !RedeReconexao.deveRenovarSessao(9 * 60000, false, true, 5000, false, 0)
+                            && !RedeReconexao.deveRenovarSessao(60000, false, false, 5000, false, 0)
+                            && RedeReconexao.deveRenovarSessao(60000, false, false, 5000, true, 1000)
+                            && RedeReconexao.deveRenovarSessao(60000, true, true, 0, true, 16000),
+                    "2.2.1 B: renovação preventiva só em janela segura; goAway tem prazo");
+            conferir(RedeReconexao.sessaoMortaPorSilencio(100000, 70000, 75000)
+                            && !RedeReconexao.sessaoMortaPorSilencio(90000, 76000, 75000)
+                            && !RedeReconexao.sessaoMortaPorSilencio(100000, 70000, 0),
+                    "2.2.1 B: ping sem resposta detecta sessão zumbi; silêncio só não mata");
+            conferir(RedeReconexao.deveForcarReconexao(true, true, false, 20000, 60000)
+                            && !RedeReconexao.deveForcarReconexao(true, true, true, 20000, 60000)
+                            && !RedeReconexao.deveForcarReconexao(true, true, false, 20000, 5000)
+                            && !RedeReconexao.deveForcarReconexao(false, true, false, 20000, 60000),
+                    "2.2.1 B: vigia do serviço força reconexão sem toque na bolinha");
+
+            // C) tela inteira: intent, token, resize, troca de app, sessão viva
+            conferir(CapturaLogica.usarConfigTelaInteira(34)
+                            && CapturaLogica.usarConfigTelaInteira(35)
+                            && !CapturaLogica.usarConfigTelaInteira(33),
+                    "2.2.1 C: Android 14+ preseleciona tela inteira");
+            conferir(!CapturaLogica.tokenGuardadoPodeIniciarAcompanhamento()
+                            && CapturaLogica.decidirInicioAcompanhamento(true, 34)
+                                    == CapturaLogica.InicioAcompanhamento.PEDIR_CONSENTIMENTO_TELA_INTEIRA,
+                    "2.2.1 C: token guardado não inicia acompanhamento");
+            conferir(CapturaLogica.classificarResize(2400, 1080, 1080, 2400, 0)
+                            == CapturaLogica.ModoConteudo.TELA_INTEIRA,
+                    "2.2.1 C: rotação da tela inteira não é app único");
+            conferir(CapturaLogica.classificarResize(1080, 2400, 1080, 2400, 0)
+                            == CapturaLogica.ModoConteudo.TELA_INTEIRA
+                            && CapturaLogica.classificarResize(540, 1200, 1080, 2400, 0)
+                                    == CapturaLogica.ModoConteudo.APP_UNICO
+                            && CapturaLogica.classificarResize(1000, 2200, 1080, 2400, 1)
+                                    == CapturaLogica.ModoConteudo.INDETERMINADO
+                            && CapturaLogica.classificarResize(1000, 2200, 1080, 2400, 2)
+                                    == CapturaLogica.ModoConteudo.APP_UNICO,
+                    "2.2.1 C: resize classifica tela inteira/app único/indeterminado");
+            conferir(CapturaLogica.deveRecriarLeitor(1080, 2400, 2400, 1080)
+                            && !CapturaLogica.deveRecriarLeitor(1080, 2400, 1080, 2400),
+                    "2.2.1 C: rotação recria o leitor no tamanho novo");
+            conferir(CapturaLogica.decidirAposModoProjecao(false, true, false)
+                            == CapturaLogica.AcaoModoProjecao.REPEDIR_TELA_INTEIRA
+                            && CapturaLogica.decidirAposModoProjecao(false, true, true)
+                                    == CapturaLogica.AcaoModoProjecao.AVISAR
+                            && CapturaLogica.decidirAposModoProjecao(true, true, false)
+                                    == CapturaLogica.AcaoModoProjecao.NADA,
+                    "2.2.1 C: app único no acompanhamento repede tela inteira uma vez");
+            conferir(CapturaLogica.reutilizarSessaoViva(true)
+                            && !CapturaLogica.reutilizarSessaoViva(false),
+                    "2.2.1 C: leitura avulsa reutiliza a sessão viva do acompanhamento");
+            int[] assWhats = new int[32 * 18];
+            int[] assInsta = new int[32 * 18];
+            java.util.Arrays.fill(assWhats, 60);
+            java.util.Arrays.fill(assInsta, 190);
+            conferir(AcompanhamentoTela.trocouDeApp(assWhats, assInsta)
+                            && !AcompanhamentoTela.trocouDeApp(assWhats, assWhats)
+                            && AcompanhamentoTela.podeAnalisarMudanca(0.4, 10000, 8800)
+                            && !AcompanhamentoTela.podeAnalisarMudanca(0.12, 10000, 8800),
+                    "2.2.1 C: troca de app detectada por assinatura e fura a cota");
+
+            // D) foco educado: duck, segurar, retomar; limitador
+            conferir(SaidaVoz.PoliticaFoco.decidir(SaidaVoz.PoliticaFoco.FOCO_PERDA_TRANSITORIA_DUCK, true)
+                            == SaidaVoz.PoliticaFoco.Acao.DUCK
+                            && SaidaVoz.PoliticaFoco.fatorPara(SaidaVoz.PoliticaFoco.Acao.DUCK) < 1.0
+                            && SaidaVoz.PoliticaFoco.decidir(SaidaVoz.PoliticaFoco.FOCO_PERDA_TRANSITORIA, true)
+                                    == SaidaVoz.PoliticaFoco.Acao.SEGURAR
+                            && SaidaVoz.PoliticaFoco.decidir(SaidaVoz.PoliticaFoco.FOCO_GANHO, true)
+                                    == SaidaVoz.PoliticaFoco.Acao.RETOMAR
+                            && SaidaVoz.PoliticaFoco.decidir(SaidaVoz.PoliticaFoco.FOCO_PERDA, true)
+                                    == SaidaVoz.PoliticaFoco.Acao.PARAR,
+                    "2.2.1 D: foco duck/segurar/retomar/parar conforme a perda");
+            conferir(SaidaVoz.PoliticaFoco.devePedirFoco(true, false)
+                            && !SaidaVoz.PoliticaFoco.devePedirFoco(false, false)
+                            && SaidaVoz.PoliticaFoco.deveSoltarFoco(false, true)
+                            && !SaidaVoz.PoliticaFoco.deveSoltarFoco(true, true),
+                    "2.2.1 D: foco só durante a fala; solta ao terminar");
+            byte[] quente221 = new byte[4800];
+            for (int i = 0; i < quente221.length / 2; i++) {
+                int v = (i % 2 == 0) ? 30000 : -30000;
+                quente221[i * 2] = (byte) (v & 0xff);
+                quente221[i * 2 + 1] = (byte) ((v >> 8) & 0xff);
+            }
+            SaidaVoz.RampaGanho rampa221 = new SaidaVoz.RampaGanho(2.6, 3600);
+            byte[] saida221 = SaidaVoz.aplicarGanhoComRampa(quente221, rampa221);
+            int pico221 = 0;
+            for (int i = 0; i < saida221.length / 2; i++) {
+                pico221 = Math.max(pico221, Math.abs(SaidaVoz.amostra(saida221, i)));
+            }
+            conferir(pico221 <= (int) Math.round(SaidaVoz.TETO_PICO * 32767),
+                    "2.2.1 D: limitador segura o pico mesmo com ganho alto");
+
+            // E) boca por sprites: histerese, forma "o", arquivos
+            PersonagemFlutuante.SeletorBoca seletor = new PersonagemFlutuante.SeletorBoca();
+            conferir(seletor.atualizarAbertura(0.0, 0) == PersonagemFlutuante.Boca.FECHADA
+                            && seletor.atualizarAbertura(0.2, 100) == PersonagemFlutuante.Boca.LEVE
+                            && seletor.atualizarAbertura(0.12, 200) == PersonagemFlutuante.Boca.LEVE
+                            && seletor.atualizarAbertura(0.05, 300) == PersonagemFlutuante.Boca.FECHADA,
+                    "2.2.1 E: histerese da boca não treme entre fechada e leve");
+            seletor.atualizarAbertura(0.5, 400);
+            conferir(seletor.atualizarAbertura(0.55, 500) == PersonagemFlutuante.Boca.MEDIA
+                            && seletor.atualizarAbertura(0.85, 600) == PersonagemFlutuante.Boca.ABERTA
+                            && seletor.atualizarAbertura(0.62, 700) == PersonagemFlutuante.Boca.ABERTA
+                            && seletor.atualizarAbertura(0.5, 800) == PersonagemFlutuante.Boca.MEDIA,
+                    "2.2.1 E: média/aberta com histerese na descida");
+            PersonagemFlutuante.SeletorBoca seletorO = new PersonagemFlutuante.SeletorBoca();
+            seletorO.atualizarAbertura(0.55, 0);
+            seletorO.atualizarAbertura(0.56, 100);
+            conferir(seletorO.atualizarAbertura(0.57, 200) == PersonagemFlutuante.Boca.O
+                            && seletorO.atualizarAbertura(0.6, 300) == PersonagemFlutuante.Boca.O
+                            && seletorO.atualizarAbertura(0.95, 400) == PersonagemFlutuante.Boca.ABERTA,
+                    "2.2.1 E: platô sustentado vira boca 'o'; pico vira aberta");
+            conferir(PersonagemFlutuante.Boca.FECHADA.arquivo.equals("boca_fechada.png")
+                            && PersonagemFlutuante.Boca.LEVE.arquivo.equals("boca_leve.png")
+                            && PersonagemFlutuante.Boca.MEDIA.arquivo.equals("boca_media.png")
+                            && PersonagemFlutuante.Boca.ABERTA.arquivo.equals("boca_aberta.png")
+                            && PersonagemFlutuante.Boca.O.arquivo.equals("boca_o.png"),
+                    "2.2.1 E: sprites de boca têm os nomes combinados");
+
+            // Âncoras e variantes por pose (assets 2.2.1).
+            double[] ancAlongar = PersonagemFlutuante.ancoraBoca(
+                    PersonagemFlutuante.Pose.ALONGAR, false);
+            double[] ancAgachar = PersonagemFlutuante.ancoraBoca(
+                    PersonagemFlutuante.Pose.AGACHAR, false);
+            double[] ancBase = PersonagemFlutuante.ancoraBoca(
+                    PersonagemFlutuante.Pose.ESPERA_CRUZAR, false);
+            conferir(ancAlongar[0] == 0.402 && ancAlongar[1] == 0.248 && ancAlongar[2] == 0.064
+                            && ancAgachar[0] == 0.513 && ancAgachar[1] == 0.449
+                            && ancAgachar[2] == 0.064
+                            && ancBase[0] == 0.508 && ancBase[1] == 0.153 && ancBase[2] == 0.066,
+                    "boca assets: âncoras por pose (alongar 0.402/0.248, agachar 0.513/0.449)");
+            conferir(PersonagemFlutuante.Boca.ABERTA.arquivoParaPose(
+                            PersonagemFlutuante.Pose.ALONGAR).equals("boca_alongar_aberta.png")
+                            && PersonagemFlutuante.Boca.O.arquivoParaPose(
+                                    PersonagemFlutuante.Pose.AGACHAR).equals("boca_agachar_o.png")
+                            && PersonagemFlutuante.Boca.LEVE.arquivoParaPose(
+                                    PersonagemFlutuante.Pose.BASE).equals("boca_leve.png"),
+                    "boca assets: variantes boca_alongar_*/boca_agachar_* por pose");
+            conferir(PersonagemFlutuante.poseParaEspera(EsperaPersonagem.GestoEspera.CRUZAR_BRACOS)
+                            == PersonagemFlutuante.Pose.ESPERA_CRUZAR
+                            && PersonagemFlutuante.poseParaEspera(EsperaPersonagem.GestoEspera.ALONGAR)
+                                    == PersonagemFlutuante.Pose.ALONGAR
+                            && PersonagemFlutuante.poseParaEspera(EsperaPersonagem.GestoEspera.AGACHAR)
+                                    == PersonagemFlutuante.Pose.AGACHAR
+                            && PersonagemFlutuante.poseParaEspera(EsperaPersonagem.GestoEspera.OLHAR_ESQUERDA) == null
+                            && PersonagemFlutuante.arquivoPose(PersonagemFlutuante.Pose.AGACHAR, false)
+                                    .equals("personagem_agachar.png")
+                            && PersonagemFlutuante.arquivoPose(PersonagemFlutuante.Pose.APONTAR, true)
+                                    .equals("personagem_apontar_esq.png"),
+                    "poses assets: espera roteia para ESPERA_CRUZAR/ALONGAR/AGACHAR");
+
+            // Escala de visibilidade ~1,3x em torno da âncora.
+            conferir(PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.FECHADA) == 1.0
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.ABERTA) == 1.30
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.MEDIA) == 1.30
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.O) == 1.30
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.LEVE) > 1.0
+                            && PersonagemFlutuante.escalaBoca(PersonagemFlutuante.Boca.LEVE) < 1.30,
+                    "boca escala: fechada 1,0; abertas 1,3x; leve intermediária");
+            double[] ret = PersonagemFlutuante.retanguloBocaEscalado(580, 866,
+                    PersonagemFlutuante.Pose.BASE, false, PersonagemFlutuante.Boca.ABERTA);
+            double ax = 580 * 0.508;
+            double ay = 866 * 0.153;
+            double centroX = ret[0] + (ax - 0) * 1.30; // âncora mapeada pelo retângulo
+            conferir(Math.abs(ret[2] - ret[0] - 580 * 1.30) < 0.5
+                            && Math.abs(ret[3] - ret[1] - 866 * 1.30) < 0.5
+                            && Math.abs(centroX - ax) < 0.5
+                            && Math.abs(ret[1] + ay * 1.30 - ay) < 0.5,
+                    "boca escala: canvas 1,3x com o centro da boca parado na âncora");
+            double[] retFechada = PersonagemFlutuante.retanguloBocaEscalado(580, 866,
+                    PersonagemFlutuante.Pose.BASE, false, PersonagemFlutuante.Boca.FECHADA);
+            conferir(retFechada[0] == 0 && retFechada[1] == 0
+                            && retFechada[2] == 580 && retFechada[3] == 866,
+                    "boca escala: fechada desenha sem escala (transparente)");
+            double[] retAgachar = PersonagemFlutuante.retanguloBocaEscalado(580, 866,
+                    PersonagemFlutuante.Pose.AGACHAR, false, PersonagemFlutuante.Boca.ABERTA);
+            double axAg = 580 * 0.513;
+            double ayAg = 866 * 0.449;
+            conferir(Math.abs(retAgachar[0] + axAg * 1.30 - axAg) < 0.5
+                            && Math.abs(retAgachar[1] + ayAg * 1.30 - ayAg) < 0.5,
+                    "boca escala: agachar escala em torno da própria âncora");
+
+            // Espera natural: ocioso gera gestos espaçados; chamado cancela já
+            double[] sorteioFixo = {0.1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
+            int[] idxSorteio = {0};
+            EsperaPersonagem.Maquina espera = new EsperaPersonagem.Maquina(
+                    () -> sorteioFixo[Math.min(idxSorteio[0]++, sorteioFixo.length - 1)]);
+            espera.registrarAtividade(0);
+            conferir(espera.atualizar(3000, false, false) == EsperaPersonagem.GestoEspera.NENHUM,
+                    "espera 2.2.1: ocioso curto ainda não gesticula");
+            EsperaPersonagem.GestoEspera g1 = espera.atualizar(20000, false, false);
+            conferir(g1 != EsperaPersonagem.GestoEspera.NENHUM,
+                    "espera 2.2.1: ocioso gera gesto de espera");
+            espera.cancelar(20100);
+            conferir(espera.atualizar(20100, false, false) == EsperaPersonagem.GestoEspera.NENHUM
+                            && espera.atualizar(24000, false, false) == EsperaPersonagem.GestoEspera.NENHUM,
+                    "espera 2.2.1: chamado cancela a espera na hora");
+            espera.registrarAtividade(30000);
+            conferir(espera.atualizar(60000, true, false) == EsperaPersonagem.GestoEspera.NENHUM
+                            && espera.atualizar(60000, false, true) == EsperaPersonagem.GestoEspera.NENHUM,
+                    "espera 2.2.1: conversa e apontamento bloqueiam a espera");
+            // agachar: raro, só espera longa, nunca em sequência curta
+            EsperaPersonagem.Maquina esperaAgacha = new EsperaPersonagem.Maquina(() -> 0.93);
+            esperaAgacha.registrarAtividade(0);
+            boolean agachouCedo = false;
+            long primeiroAgachamento = -1;
+            boolean repetiuCurto = false;
+            EsperaPersonagem.GestoEspera anteriorAg = EsperaPersonagem.GestoEspera.NENHUM;
+            for (long tt = 1000; tt <= 240000; tt += 500) {
+                EsperaPersonagem.GestoEspera g = esperaAgacha.atualizar(tt, false, false);
+                if (g == EsperaPersonagem.GestoEspera.AGACHAR
+                        && anteriorAg != EsperaPersonagem.GestoEspera.AGACHAR) {
+                    if (tt < EsperaPersonagem.ESPERA_LONGA_MS) agachouCedo = true;
+                    if (primeiroAgachamento < 0) {
+                        primeiroAgachamento = tt;
+                    } else if (tt - primeiroAgachamento < EsperaPersonagem.AGACHAR_INTERVALO_MIN_MS) {
+                        repetiuCurto = true;
+                    }
+                }
+                anteriorAg = g;
+            }
+            conferir(!agachouCedo && primeiroAgachamento >= EsperaPersonagem.ESPERA_LONGA_MS,
+                    "espera 2.2.1: agachar raro só sai na espera longa");
+            conferir(!repetiuCurto,
+                    "espera 2.2.1: agachar não repete em sequência curta");
+            EsperaPersonagem.Maquina esperaPouso = new EsperaPersonagem.Maquina(() -> 0.5);
+            esperaPouso.registrarAtividade(0);
+            esperaPouso.pousoDePulo(1000, false, false);
+            conferir(esperaPouso.atualizar(1100, false, false) == EsperaPersonagem.GestoEspera.AGACHAR
+                            && esperaPouso.atualizar(2000, false, false) == EsperaPersonagem.GestoEspera.NENHUM,
+                    "espera 2.2.1: pouso de pulo dispara agachamento breve");
+            EsperaPersonagem.Maquina esperaPousoBloq = new EsperaPersonagem.Maquina(() -> 0.5);
+            esperaPousoBloq.pousoDePulo(1000, true, false);
+            conferir(esperaPousoBloq.atualizar(1100, true, false) == EsperaPersonagem.GestoEspera.NENHUM,
+                    "espera 2.2.1: pouso em conversa não agacha");
+            conferir("personagem_espera_cruzar.png".equals(
+                            EsperaPersonagem.arquivoSprite(EsperaPersonagem.GestoEspera.CRUZAR_BRACOS))
+                            && "personagem_alongar.png".equals(
+                                    EsperaPersonagem.arquivoSprite(EsperaPersonagem.GestoEspera.ALONGAR))
+                            && "personagem_agachar.png".equals(
+                                    EsperaPersonagem.arquivoSprite(EsperaPersonagem.GestoEspera.AGACHAR))
+                            && EsperaPersonagem.arquivoSprite(EsperaPersonagem.GestoEspera.OLHAR_DIREITA) == null,
+                    "espera 2.2.1: sprites de espera têm os nomes combinados");
+            double[] trOlhar = EsperaPersonagem.transformacao(
+                    EsperaPersonagem.GestoEspera.OLHAR_DIREITA, 0.5);
+            double[] trAgachar = EsperaPersonagem.transformacao(
+                    EsperaPersonagem.GestoEspera.AGACHAR, 0.5);
+            conferir(trOlhar[0] > 0 && trOlhar[3] > 0 && trAgachar[1] < 1.0
+                            && EsperaPersonagem.transformacao(
+                                    EsperaPersonagem.GestoEspera.AGACHAR, 0)[1] == 1.0,
+                    "espera 2.2.1: transformações suaves de olhar e agachar");
+        }
 
         System.out.println(falhas == 0 ? "TODOS OS TESTES PASSARAM" : falhas + " FALHAS");
         if (falhas > 0) System.exit(1);

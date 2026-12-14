@@ -7,6 +7,41 @@ aqui, em linguagem simples. O formato segue o
 são de 13/12/2026, construídas a partir dos testes reais do Rosielson no
 POCO M8 5G — cada versão corrige o que o teste anterior mostrou.
 
+## [2.2.1] — 2026-12-14
+
+### Corrigido
+- **Pausa só com comando explícito:** o Mix não pausa mais “do nada” por
+  inferência de conversa com outra pessoa. Conversa ambiente, TV,
+  terceiros, “espera” e “não é com você” não pausam; só pausam ordens
+  claras (“pausa”, “fica quieto”, “fica em silêncio”) e “para de ouvir”
+  desliga a escuta. Na dúvida, ele continua ouvindo.
+- **Flutuante responde:** sair do aplicativo não silencia mais o
+  microfone; o serviço em primeiro plano mantém a sessão Live quente,
+  renova preventivamente em janela segura e reconecta sem toque no
+  personagem. A latência de cada resposta (fim da fala → primeiro
+  áudio) fica registrada no diagnóstico, com meta de ~2 s.
+- **Compartilhamento sempre de tela inteira:** o acompanhamento pede
+  consentimento novo de tela inteira (token guardado não inicia
+  acompanhamento), percebe troca de aplicativo pelo conteúdo, mantém a
+  projeção ao girar a tela e reutiliza a sessão viva nas leituras
+  avulsas. Se o Android encerrar a projeção, avisa e pede um único
+  novo consentimento.
+- **Áudio sem conflito com vídeos:** sai o modo de ligação permanente;
+  a voz usa saída de assistente/mídia, pede foco com duck só enquanto
+  fala, abaixa a própria voz com rampa quando outro áudio tem
+  prioridade e mantém limitador suave.
+
+### Mudado
+- **Personagem parecido com o Rosielson:** sprites regenerados a partir
+  do avatar da Mix da captura, com moletom escuro, bermuda e tênis.
+- **Boca por sprites:** fechada/leve/média/aberta/“o”, com histerese,
+  variantes para alongar/agachar e escala de visibilidade no
+  flutuante.
+- **Vida quando parado:** gestos naturais de espera (olhar para os
+  lados, ajeitar a postura, cruzar os braços, alongar e agachar
+  raramente/ao pousar), cancelados na hora ao ser chamado e pausados
+  durante conversa e apontamento.
+
 ## [2.2.0] — 2026-12-14
 
 ### Adicionado

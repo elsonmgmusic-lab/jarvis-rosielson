@@ -14,17 +14,16 @@ GitHub e se atualiza sozinho pelas releases deste repositório.
 Cada projeto tem seus três documentos: `CLAUDE.md` (mapa), `PENDENCIAS.md`
 (o que falta) e `CHANGELOG.md` (histórico). O mapa da raiz aponta para os dois.
 
-Versão atual: **2.1.8** (versionCode 17) — "o Jarvis virou Mix".
+Versão atual: **2.2.1** (versionCode 19) — correções do teste real da 2.2.0.
 
 ## O que o aplicativo faz
 
 - **Conversa de verdade**: Gemini Live com voz do PC (Charon e as outras 7),
   interrupção falando por cima (barge-in), conversa de qualquer assunto,
-  comandos por intenção, pausa natural ("tô falando com outra pessoa aqui"
-  → "Mix, voltei"). Palavra de ativação **Mix** ("Jarvis" continua aceito
+  comandos por intenção, pausa só com comando explícito ("pausa", "fica quieto", "para de ouvir"). Palavra de ativação **Mix** ("Jarvis" continua aceito
   como apelido).
 - **Personagem do Mix**: o avatar de desenvolvedor do Rosielson em pé é o
-  centro visual do app e do modo flutuante — mexe a boca conforme a fala,
+  centro visual do app e do modo flutuante — mexe a boca por sprites conforme a fala e tem gestos naturais de espera quando parado,
   gesticula com os braços desenhados (explicando, apontando, polegar no
   "pronto!", mão no queixo pensando, comemoração) e mostra os estados
   (ouvindo, falando, pensando, olhando a tela, pausado).

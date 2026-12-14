@@ -76,6 +76,112 @@ public final class CapturaLogica {
         return new int[]{720, novaAltura};
     }
 
+    // ---------- tela inteira de verdade (2.2.1) ----------
+
+    /** Código: ele compartilhou só um aplicativo no acompanhamento. */
+    public static final String COD_APP_UNICO = "APP_UNICO";
+
+    /**
+     * O pedido de captura deve preselecionar a tela inteira? No
+     * Android 14+ sim, sempre: createConfigForDefaultDisplay faz o
+     * diálogo abrir em "Tela inteira". Antes do 14 o diálogo padrão
+     * já é a tela inteira (o seletor de aplicativo não existe).
+     */
+    public static boolean usarConfigTelaInteira(int sdkInt) {
+        return sdkInt >= 34;
+    }
+
+    public enum InicioAcompanhamento {
+        /** Consentimento novo de tela inteira (único caminho válido). */
+        PEDIR_CONSENTIMENTO_TELA_INTEIRA
+    }
+
+    /**
+     * Como o acompanhamento pode começar (2.2.1): SEMPRE com um
+     * consentimento novo de tela inteira. O token guardado do
+     * "permitir tudo" nunca inicia acompanhamento — o modo dele é
+     * desconhecido (ele pode ter escolhido um aplicativo só no
+     * diálogo) e app único não percebe troca de aplicativo. O token
+     * guardado continua valendo só para a leitura avulsa.
+     */
+    public static InicioAcompanhamento decidirInicioAcompanhamento(
+            boolean temTokenGuardado, int sdkInt) {
+        return InicioAcompanhamento.PEDIR_CONSENTIMENTO_TELA_INTEIRA;
+    }
+
+    /** O token guardado pode iniciar o acompanhamento? Nunca (modo desconhecido). */
+    public static boolean tokenGuardadoPodeIniciarAcompanhamento() {
+        return false;
+    }
+
+    public enum ModoConteudo { TELA_INTEIRA, APP_UNICO, INDETERMINADO }
+
+    /**
+     * Classifica um onCapturedContentResize (2.2.1): resize sozinho
+     * NÃO é app único — rotação da tela inteira também redimensiona.
+     * Conteúdo igual à tela (em qualquer orientação, tolerância de
+     * 2%) é tela inteira; conteúdo consistentemente menor que a tela
+     * (área <= 90% em resizes seguidos, ou <= 75% de uma vez) é app
+     * único; o resto é indeterminado e não gera aviso.
+     */
+    public static ModoConteudo classificarResize(int larguraConteudo, int alturaConteudo,
+                                                 int larguraTela, int alturaTela,
+                                                 int resizesMenoresSeguidos) {
+        if (larguraConteudo <= 0 || alturaConteudo <= 0
+                || larguraTela <= 0 || alturaTela <= 0) return ModoConteudo.INDETERMINADO;
+        if (casaComTela(larguraConteudo, alturaConteudo, larguraTela, alturaTela)
+                || casaComTela(larguraConteudo, alturaConteudo, alturaTela, larguraTela)) {
+            return ModoConteudo.TELA_INTEIRA;
+        }
+        double areaConteudo = (double) larguraConteudo * alturaConteudo;
+        double areaTela = (double) larguraTela * alturaTela;
+        double fracao = areaConteudo / areaTela;
+        if (fracao <= 0.75) return ModoConteudo.APP_UNICO;
+        if (fracao <= 0.90 && resizesMenoresSeguidos >= 2) return ModoConteudo.APP_UNICO;
+        return ModoConteudo.INDETERMINADO;
+    }
+
+    private static boolean casaComTela(int larguraConteudo, int alturaConteudo,
+                                       int larguraTela, int alturaTela) {
+        return Math.abs(larguraConteudo - larguraTela) <= Math.max(2, larguraTela * 0.02)
+                && Math.abs(alturaConteudo - alturaTela) <= Math.max(2, alturaTela * 0.02);
+    }
+
+    /**
+     * O leitor de quadros precisa ser recriado neste resize? Só
+     * quando o tamanho do conteúdo mudou de verdade (rotação): o
+     * VirtualDisplay muda de tamanho e o ImageReader acompanha.
+     */
+    public static boolean deveRecriarLeitor(int larguraAtual, int alturaAtual,
+                                            int larguraNova, int alturaNova) {
+        return larguraNova > 0 && alturaNova > 0
+                && (larguraNova != larguraAtual || alturaNova != alturaAtual);
+    }
+
+    public enum AcaoModoProjecao { NADA, AVISAR, REPEDIR_TELA_INTEIRA }
+
+    /**
+     * O que fazer com o modo concedido: acompanhamento com app único
+     * pede a tela inteira de novo (uma vez); leitura avulsa com app
+     * único só avisa; tela inteira não faz nada.
+     */
+    public static AcaoModoProjecao decidirAposModoProjecao(boolean telaInteira,
+                                                           boolean acompanhamento,
+                                                           boolean jaPediuDeNovo) {
+        if (telaInteira) return AcaoModoProjecao.NADA;
+        if (acompanhamento && !jaPediuDeNovo) return AcaoModoProjecao.REPEDIR_TELA_INTEIRA;
+        return AcaoModoProjecao.AVISAR;
+    }
+
+    /**
+     * Leitura avulsa com o acompanhamento ativo reutiliza a sessão
+     * viva (quadro atual) — nunca cria projeção paralela, que no
+     * Android derrubaria a sessão contínua.
+     */
+    public static boolean reutilizarSessaoViva(boolean acompanhamentoAtivo) {
+        return acompanhamentoAtivo;
+    }
+
     /** Mensagem falada curta para cada código (o detalhe técnico vai no registro). */
     public static String mensagemFalada(String codigo) {
         if (codigo == null) return "deu um erro na leitura da tela";

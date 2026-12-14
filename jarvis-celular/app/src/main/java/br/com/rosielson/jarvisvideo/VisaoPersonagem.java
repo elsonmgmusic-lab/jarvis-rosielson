@@ -1,24 +1,94 @@
 package br.com.rosielson.jarvisvideo;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.view.View;
+
+import java.util.EnumMap;
+import java.util.Map;
 
 /**
  * Desenhos do personagem flutuante (2.1.8): a boca animada sobre o
  * recorte e o marcador luminoso que aponta o elemento da tela.
  *
- * A boca é desenhada no ponto medido da imagem (PersonagemFlutuante
- * .posicaoBocaPx): fechada, nada é desenhado (fica a boca da foto);
- * aberta, desenha o interior escuro da boca com o lábio inferior,
- * com altura conforme a amplitude da fala — abre nas sílabas, fecha
- * nas pausas, como se ele estivesse falando de verdade.
+ * 2.2.1: a boca é um sprite de canvas inteiro (boca_fechada/leve/
+ * media/aberta/o.png) desenhado sobre o personagem na mesma caixa,
+ * escolhido pelo SeletorBoca a partir da amplitude suavizada. Sem
+ * os assets de boca no build, cai para o desenho oval discreto no
+ * ponto medido da imagem (reserva, sem quebrar nada).
  */
 public final class VisaoPersonagem {
 
     private VisaoPersonagem() {}
+
+    /** Sprites de boca carregados dos assets (cache único; pode vir vazio). */
+    private static Map<PersonagemFlutuante.Boca, Bitmap> spritesBocaCache;
+    private static boolean spritesBocaTentados = false;
+
+    /**
+     * Carrega os sprites de boca de canvas inteiro dos assets.
+     * Asset faltando = forma sem sprite (a reserva oval cobre);
+     * nenhum asset = mapa vazio e a boca segue no desenho oval.
+     */
+    public static Map<PersonagemFlutuante.Boca, Bitmap> spritesBoca(
+            android.content.res.AssetManager assets) {
+        return spritesBocaParaPose(assets, null);
+    }
+
+    /** Sprites de boca da pose (alongar/agachar têm variantes próprias). */
+    private static final java.util.Map<PersonagemFlutuante.Pose,
+            Map<PersonagemFlutuante.Boca, Bitmap>> spritesPorPose =
+            new EnumMap<>(PersonagemFlutuante.Pose.class);
+
+    public static Map<PersonagemFlutuante.Boca, Bitmap> spritesBocaParaPose(
+            android.content.res.AssetManager assets, PersonagemFlutuante.Pose pose) {
+        if (pose == null || pose == PersonagemFlutuante.Pose.BASE
+                || pose == PersonagemFlutuante.Pose.APONTAR
+                || pose == PersonagemFlutuante.Pose.EXPLICAR
+                || pose == PersonagemFlutuante.Pose.POSITIVO
+                || pose == PersonagemFlutuante.Pose.ESPERA_CRUZAR) {
+            if (!spritesBocaTentados) {
+                spritesBocaTentados = true;
+                spritesBocaCache = carregarBocas(assets, null);
+            }
+            return spritesBocaCache;
+        }
+        Map<PersonagemFlutuante.Boca, Bitmap> cache = spritesPorPose.get(pose);
+        if (cache == null) {
+            cache = carregarBocas(assets, pose);
+            // variante faltando: cai para a boca padrão da forma
+            Map<PersonagemFlutuante.Boca, Bitmap> padrao = spritesBocaParaPose(assets, null);
+            for (PersonagemFlutuante.Boca boca : PersonagemFlutuante.Boca.values()) {
+                if (!cache.containsKey(boca) && padrao.containsKey(boca)) {
+                    cache.put(boca, padrao.get(boca));
+                }
+            }
+            spritesPorPose.put(pose, cache);
+        }
+        return cache;
+    }
+
+    private static Map<PersonagemFlutuante.Boca, Bitmap> carregarBocas(
+            android.content.res.AssetManager assets, PersonagemFlutuante.Pose pose) {
+        Map<PersonagemFlutuante.Boca, Bitmap> mapa =
+                new EnumMap<>(PersonagemFlutuante.Boca.class);
+        if (assets != null) {
+            for (PersonagemFlutuante.Boca boca : PersonagemFlutuante.Boca.values()) {
+                try (java.io.InputStream entrada = assets.open(boca.arquivoParaPose(pose))) {
+                    Bitmap bitmap = BitmapFactory.decodeStream(entrada);
+                    if (bitmap != null) mapa.put(boca, bitmap);
+                } catch (Exception ignorado) {
+                    // asset faltando: reserva oval nesta forma
+                }
+            }
+        }
+        return mapa;
+    }
 
     public static final class BocaView extends View {
         private final Paint interior = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -26,8 +96,53 @@ public final class VisaoPersonagem {
         private final Paint labioInferior = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint linhaSuperior = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sombra = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pincelSprite = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final PersonagemFlutuante.SeletorBoca seletor =
+                new PersonagemFlutuante.SeletorBoca();
+        private Map<PersonagemFlutuante.Boca, Bitmap> sprites;
+        private Map<PersonagemFlutuante.Boca, Bitmap> spritesPose;
+        private PersonagemFlutuante.Pose pose = PersonagemFlutuante.Pose.BASE;
+        private android.content.res.AssetManager assetsBoca;
+        private PersonagemFlutuante.Boca bocaAtual = PersonagemFlutuante.Boca.FECHADA;
         private double abertura = 0;
         private boolean espelhado = false;
+
+        /** Sprites de boca (canvas inteiro); null/vazio = desenho oval de reserva. */
+        public void definirSprites(Map<PersonagemFlutuante.Boca, Bitmap> novos) {
+            sprites = novos;
+            invalidate();
+        }
+
+        /** Assets para carregar as variantes de boca por pose (alongar/agachar). */
+        public void definirAssets(android.content.res.AssetManager assets) {
+            assetsBoca = assets;
+            spritesPose = null;
+            invalidate();
+        }
+
+        /** Pose atual: troca a variante/âncora da boca (alongar/agachar). */
+        public void definirPose(PersonagemFlutuante.Pose nova) {
+            PersonagemFlutuante.Pose destino = nova != null ? nova : PersonagemFlutuante.Pose.BASE;
+            if (destino != pose) {
+                pose = destino;
+                spritesPose = null;
+                invalidate();
+            }
+        }
+
+        private Bitmap spriteAtual() {
+            if (assetsBoca != null
+                    && (pose == PersonagemFlutuante.Pose.ALONGAR
+                            || pose == PersonagemFlutuante.Pose.AGACHAR)) {
+                if (spritesPose == null) spritesPose = spritesBocaParaPose(assetsBoca, pose);
+                Bitmap variante = spritesPose.get(bocaAtual);
+                if (variante != null) return variante;
+            }
+            return sprites != null ? sprites.get(bocaAtual) : null;
+        }
+
+        /** A forma de boca atual (diagnóstico/teste). */
+        public PersonagemFlutuante.Boca bocaAtual() { return bocaAtual; }
 
         public BocaView(Context contexto) {
             super(contexto);
@@ -46,7 +161,10 @@ public final class VisaoPersonagem {
 
         public void definirAbertura(double nova) {
             double limitada = Math.max(0, Math.min(1, nova));
-            if (Math.abs(limitada - abertura) > 0.015) {
+            PersonagemFlutuante.Boca forma =
+                    seletor.atualizarAbertura(limitada, System.currentTimeMillis());
+            if (forma != bocaAtual || Math.abs(limitada - abertura) > 0.015) {
+                bocaAtual = forma;
                 abertura = limitada;
                 invalidate();
             }
@@ -63,11 +181,31 @@ public final class VisaoPersonagem {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+            // Sprite de boca de canvas inteiro (2.2.1): mesma caixa do
+            // personagem, com escala de visibilidade ~1,3x nas formas
+            // abertas em torno da âncora da pose (centro preservado);
+            // espelhado acompanha o sprite apontando (x 0.508 -> 0.492).
+            Bitmap sprite = spriteAtual();
+            if (sprite != null) {
+                canvas.save();
+                if (espelhado) {
+                    canvas.scale(-1, 1, getWidth() / 2f, getHeight() / 2f);
+                }
+                double[] ret = PersonagemFlutuante.retanguloBocaEscalado(
+                        getWidth(), getHeight(), pose, false, bocaAtual);
+                canvas.drawBitmap(sprite, null,
+                        new RectF((float) ret[0], (float) ret[1],
+                                (float) ret[2], (float) ret[3]), pincelSprite);
+                canvas.restore();
+                return;
+            }
+            if (bocaAtual == PersonagemFlutuante.Boca.FECHADA) return;
             double visual = PersonagemFlutuante.aberturaVisual(abertura);
             // Boca fechada/ouvindo: nada por cima — fica a boca
             // desenhada do personagem, discreta.
             if (visual <= 0) return;
-            double[] boca = PersonagemFlutuante.posicaoBocaPx(getWidth(), getHeight(), espelhado);
+            double[] boca = PersonagemFlutuante.posicaoBocaPx(
+                    getWidth(), getHeight(), pose, espelhado);
             float cx = (float) boca[0];
             float cy = (float) boca[1];
             float largura = (float) PersonagemFlutuante.larguraAberturaPx(getWidth(), abertura);

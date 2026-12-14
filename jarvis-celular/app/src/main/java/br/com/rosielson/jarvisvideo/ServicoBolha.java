@@ -74,6 +74,9 @@ public class ServicoBolha extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pulsoMic;
     private Runnable vigia;
+    /** CPU acordada com o Mix ligado: mic/sessão não dormem em segundo plano. */
+    private android.os.PowerManager.WakeLock travaCpu;
+    private long ultimaForcadaSessaoMs = 0;
     private BroadcastReceiver receptorTela;
 
     // ----- personagem flutuante (2.1.8) -----
@@ -91,6 +94,10 @@ public class ServicoBolha extends Service {
     private boolean seloOlhandoVisivel = false;
     private double aberturaBocaAtual = 0;
     private long inicioAnimacaoMs = 0;
+    /** Máquina de espera (2.2.1): vida natural quando parado. */
+    private final EsperaPersonagem.Maquina maquinaEspera = new EsperaPersonagem.Maquina();
+    private EsperaPersonagem.GestoEspera gestoEsperaAnterior = EsperaPersonagem.GestoEspera.NENHUM;
+    private String spriteEsperaAtual = null;
     private ValueAnimator animadorPulo;
     private android.media.SoundPool sons;
     private int somEstalo = 0;
@@ -162,6 +169,7 @@ public class ServicoBolha extends Service {
             return;
         }
         rodando = true;
+        adquirirTravaCpu();
         EstadoBolha.definirOuvinte(estado -> handler.post(() -> {
             aplicarEstado(estado);
             atualizarNotificacao(estado);
@@ -208,6 +216,7 @@ public class ServicoBolha extends Service {
     @Override
     public void onDestroy() {
         rodando = false;
+        liberarTravaCpu();
         EstadoBolha.definirOuvinte(null);
         EstadoBolha.definirAoSincronizar(null);
         EstadoBolha.definirExecutorApontamento(null);
@@ -309,10 +318,59 @@ public class ServicoBolha extends Service {
         vigia = new Runnable() {
             @Override public void run() {
                 sincronizarBolha("vigia");
+                vigiarSessao();
                 handler.postDelayed(this, INTERVALO_VIGIA_MS);
             }
         };
         handler.postDelayed(vigia, INTERVALO_VIGIA_MS);
+    }
+
+    /**
+     * Vigia da sessão Live (2.2.1): o serviço é quem fica vivo em
+     * segundo plano; se a Live era esperada e ficou sem conexão tempo
+     * demais, cobra a reconexão da MainActivity — sem depender de
+     * tocar na bolinha. Transições relevantes vão ao diagnóstico.
+     */
+    private void vigiarSessao() {
+        long agora = System.currentTimeMillis();
+        long semConexao = EstadoBolha.msSemConexao(agora);
+        long desdeForcada = ultimaForcadaSessaoMs == 0
+                ? Long.MAX_VALUE : agora - ultimaForcadaSessaoMs;
+        if (RedeReconexao.deveForcarReconexao(true, EstadoBolha.liveEsperada(),
+                EstadoBolha.sessaoConectada(), semConexao, desdeForcada)) {
+            ultimaForcadaSessaoMs = agora;
+            RegistroErros.evento(this, "bolha",
+                    "vigia de sessão: Live sem conexão há " + (semConexao / 1000)
+                            + "s; pedindo reconexão à tela (serviço="
+                            + (rodando ? "ativo" : "inativo") + ")");
+            EstadoBolha.pedirReconexaoSessao();
+        }
+    }
+
+    private void adquirirTravaCpu() {
+        try {
+            android.os.PowerManager pm =
+                    (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null) return;
+            travaCpu = pm.newWakeLock(
+                    android.os.PowerManager.PARTIAL_WAKE_LOCK, "mix:servico-mic");
+            travaCpu.setReferenceCounted(false);
+            travaCpu.acquire();
+            RegistroErros.evento(this, "bolha",
+                    "trava de CPU adquirida (sessão quente em segundo plano)");
+        } catch (Exception e) {
+            RegistroErros.registrar(this, "bolha: trava de CPU", e);
+            travaCpu = null;
+        }
+    }
+
+    private void liberarTravaCpu() {
+        if (travaCpu != null) {
+            try {
+                if (travaCpu.isHeld()) travaCpu.release();
+            } catch (Exception ignored) {}
+            travaCpu = null;
+        }
     }
 
     /**
@@ -449,6 +507,8 @@ public class ServicoBolha extends Service {
             // 2.1.9: os braços são os do próprio desenho (sprites por
             // gesto); por cima só a boca animada.
             novaBoca = new VisaoPersonagem.BocaView(this);
+            novaBoca.definirSprites(VisaoPersonagem.spritesBoca(getAssets()));
+            novaBoca.definirAssets(getAssets());
             novoCorpo.addView(novaBoca, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             // Indicador visível do acompanhamento em tempo real (2.2.0).
@@ -572,15 +632,7 @@ public class ServicoBolha extends Service {
     private final java.util.Map<String, Bitmap> spritesCache = new java.util.HashMap<>();
 
     private Bitmap bitmapPose(PersonagemFlutuante.Pose pose, boolean espelhado) {
-        String arquivo;
-        switch (pose) {
-            case APONTAR:
-                arquivo = espelhado ? "personagem_apontar_esq.png" : "personagem_apontar.png";
-                break;
-            case EXPLICAR: arquivo = "personagem_explicar.png"; break;
-            case POSITIVO: arquivo = "personagem_positivo.png"; break;
-            default: arquivo = "personagem.png"; break;
-        }
+        String arquivo = PersonagemFlutuante.arquivoPose(pose, espelhado);
         Bitmap pronto = spritesCache.get(arquivo);
         if (pronto != null) return pronto;
         try (java.io.InputStream entrada = getAssets().open(arquivo)) {
@@ -591,6 +643,29 @@ public class ServicoBolha extends Service {
         if (pronto == null) pronto = bitmapPersonagem();
         if (pronto != null) spritesCache.put(arquivo, pronto);
         return pronto;
+    }
+
+    /** Sprite de um gesto de espera (null = só transformação). */
+    private Bitmap bitmapEspera(EsperaPersonagem.GestoEspera gesto) {
+        String arquivo = EsperaPersonagem.arquivoSprite(gesto);
+        if (arquivo == null) return null;
+        Bitmap pronto = spritesCache.get(arquivo);
+        if (pronto != null) return pronto;
+        try (java.io.InputStream entrada = getAssets().open(arquivo)) {
+            pronto = BitmapFactory.decodeStream(entrada);
+        } catch (Exception e) {
+            pronto = null; // asset ainda não entregue: transformação cobre
+        }
+        if (pronto != null) spritesCache.put(arquivo, pronto);
+        return pronto;
+    }
+
+    /** Troca o sprite com fade curto (sem salto entre poses). */
+    private void aplicarSpriteComFade(Bitmap sprite) {
+        if (imagemPersonagem == null || sprite == null) return;
+        imagemPersonagem.setImageBitmap(sprite);
+        imagemPersonagem.setAlpha(0.82f);
+        imagemPersonagem.animate().alpha(1f).setDuration(140).start();
     }
 
     /** A imagem do personagem está disponível neste build? */
@@ -658,15 +733,34 @@ public class ServicoBolha extends Service {
                 : expressao.inclinacaoGraus;
         double balanco = expressao.balancoAmpGraus
                 * Math.sin(t * 2 * Math.PI * 1000.0 / expressao.balancoPeriodoMs);
-        corpoPersonagem.setRotation((float) (inclinacao + balanco));
+        // Espera natural (2.2.1): só ocioso de verdade — fala dele
+        // ou do Mix, pensamento, tela e apontamento bloqueiam; ser
+        // chamado cancela o gesto na hora.
+        boolean conversaAtiva = estado != EstadoBolha.Estado.OUVINDO;
+        if (EstadoBolha.nivelMic() > 0.12 || EstadoBolha.amplitudeFala() > 0.04) {
+            maquinaEspera.registrarAtividade(agora);
+        }
+        EsperaPersonagem.GestoEspera gestoEspera =
+                maquinaEspera.atualizar(agora, conversaAtiva, apontando || andando);
+        if (gestoEspera != gestoEsperaAnterior) {
+            RegistroErros.evento(this, "espera",
+                    "gesto de espera: " + gestoEsperaAnterior + " -> " + gestoEspera
+                            + " (ocioso=" + (maquinaEspera.ociosoMs(agora) / 1000) + "s)");
+            gestoEsperaAnterior = gestoEspera;
+        }
+        double[] transformEspera = EsperaPersonagem.transformacao(
+                gestoEspera, maquinaEspera.progresso(agora));
+        corpoPersonagem.setRotation((float) (inclinacao + balanco + transformEspera[0]));
         double escala = 1.0 + expressao.respiracaoEscala * Math.sin(t * 2 * Math.PI / 3.4);
         corpoPersonagem.setScaleX((float) escala);
-        corpoPersonagem.setScaleY((float) escala);
+        corpoPersonagem.setScaleY((float) (escala * transformEspera[1]));
         if (!andando) {
             // falando: leve sobe-e-desce acompanhando a fala
             double sobe = estado == EstadoBolha.Estado.FALANDO
                     ? Math.sin(t * 2 * Math.PI * 2.2) * dp(1) : 0;
-            corpoPersonagem.setTranslationY((float) sobe);
+            corpoPersonagem.setTranslationY((float) (sobe
+                    + transformEspera[2] * alturaJanela));
+            corpoPersonagem.setTranslationX((float) (transformEspera[3] * larguraJanela));
         }
         // boca: amplitude real da fala (Live/Gemini) ou envelope do texto
         double amplitude = expressao.bocaAtiva ? EstadoBolha.amplitudeFala() : 0;
@@ -681,12 +775,35 @@ public class ServicoBolha extends Service {
             PersonagemFlutuante.Pose pose =
                     PersonagemFlutuante.posePara(gesto, fase, ladoApontamento);
             boolean espelhado = PersonagemFlutuante.espelhadoPara(gesto, ladoApontamento);
-            if (pose != poseAtual || espelhado != espelhadoAtual) {
-                Bitmap sprite = bitmapPose(pose, espelhado);
-                if (sprite != null) imagemPersonagem.setImageBitmap(sprite);
-                if (bocaPersonagem != null) bocaPersonagem.definirEspelhado(espelhado);
-                poseAtual = pose;
-                espelhadoAtual = espelhado;
+            Bitmap spriteEspera = bitmapEspera(gestoEspera);
+            String arquivoEspera = spriteEspera != null
+                    ? EsperaPersonagem.arquivoSprite(gestoEspera) : null;
+            if (arquivoEspera != null) {
+                if (!arquivoEspera.equals(spriteEsperaAtual)) {
+                    aplicarSpriteComFade(spriteEspera);
+                    spriteEsperaAtual = arquivoEspera;
+                }
+                if (bocaPersonagem != null) {
+                    bocaPersonagem.definirEspelhado(false);
+                    // boca na âncora/variante da pose de espera (alongar/agachar)
+                    bocaPersonagem.definirPose(
+                            PersonagemFlutuante.poseParaEspera(gestoEspera));
+                }
+            } else {
+                if (spriteEsperaAtual != null) {
+                    spriteEsperaAtual = null;
+                    poseAtual = null; // força voltar ao sprite da pose
+                }
+                if (pose != poseAtual || espelhado != espelhadoAtual) {
+                    Bitmap sprite = bitmapPose(pose, espelhado);
+                    if (sprite != null) aplicarSpriteComFade(sprite);
+                    if (bocaPersonagem != null) {
+                        bocaPersonagem.definirEspelhado(espelhado);
+                        bocaPersonagem.definirPose(pose);
+                    }
+                    poseAtual = pose;
+                    espelhadoAtual = espelhado;
+                }
             }
             if (gesto == PersonagemFlutuante.Gesto.COMEMORANDO && !andando) {
                 corpoPersonagem.setTranslationY(
@@ -756,6 +873,8 @@ public class ServicoBolha extends Service {
                     corpoPersonagem.setScaleY(1f);
                     corpoPersonagem.setTranslationY(0f);
                 }
+                maquinaEspera.pousoDePulo(System.currentTimeMillis(),
+                        EstadoBolha.atual() != EstadoBolha.Estado.OUVINDO, apontando);
             }
         });
         animadorPulo.start();
@@ -781,6 +900,8 @@ public class ServicoBolha extends Service {
                     corpoPersonagem.setScaleY(1f);
                     corpoPersonagem.setTranslationY(0f);
                 }
+                maquinaEspera.pousoDePulo(System.currentTimeMillis(),
+                        EstadoBolha.atual() != EstadoBolha.Estado.OUVINDO, apontando);
             }
         });
         animadorPulo.start();
@@ -1012,6 +1133,7 @@ public class ServicoBolha extends Service {
             if (parametros == null || bolha == null) return false;
             switch (evento.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    maquinaEspera.cancelar(System.currentTimeMillis());
                     xInicial = parametros.x;
                     yInicial = parametros.y;
                     toqueX = evento.getRawX();

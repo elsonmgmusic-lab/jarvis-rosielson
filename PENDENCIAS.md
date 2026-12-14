@@ -7,12 +7,12 @@
 
 ## A fazer
 
-### 0. Celular (Mix): testar a 2.2.0 e criar a release v2.2.0
+### 0. Celular (Mix): testar a 2.2.1, criar a release v2.2.1 e aguardar a revisão do Claude Code
 - **O que falta:** o teste real da 2.1.8 no POCO (personagem que anda,
   aponta, gesticula e fala mexendo a boca; entrada com pulo; palavra de
-  ativação "Mix"), o personagem desenhado sem duplicação, o tempo real e a criação da release `v2.2.0` com o APK anexado para a
+  ativação "Mix"), as correções da 2.2.1 (pausa explícita, flutuante quente, tela inteira persistente, áudio sem modo de ligação, personagem/boca/espera), a criação da release `v2.2.1` com o APK anexado e o resumo da revisão do Claude Code (`jarvis-celular/REVISAO-CLAUDE-CODE.md`) para a
   auto-atualização do aplicativo. Detalhe e roteiro em
-  `jarvis-celular/PENDENCIAS.md` (itens 1 e 2 de lá).
+  `jarvis-celular/PENDENCIAS.md` (itens 1 a 3 de lá).
 - **Por que está pendente:** a publicação do código do celular nesta
   pasta `jarvis-celular/` foi concluída em 2026-12-13; o teste no aparelho
   e a release (passo manual de 1 minuto, a integração não cria release)

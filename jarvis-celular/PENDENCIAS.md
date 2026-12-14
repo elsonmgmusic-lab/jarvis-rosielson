@@ -7,37 +7,32 @@
 
 ## A fazer
 
-### 1. Testar a 2.2.0 no POCO (personagem desenhado + tempo real)
-- **O que falta:** o teste real das 2.1.9/2.2.0: instalar por cima e
-  conferir o personagem desenhado (centro, mini do topo, ícone), a
-  boca refinada falando, os gestos (explicando, apontando dos dois
-  lados, polegar); "ativa o modo flutuante" — ele pula para fora do
-  app e o flutuante pousa na outra tela, SEM duplicar com o app
-  aberto; voltar ao app (flutuante some, pouso na tela). Tempo real:
-  "acompanha minha tela" (um toque em Tela inteira/Iniciar agora),
-  trocar WhatsApp → Instagram sem novo compartilhamento, perguntar
-  "o que eu faço aqui?"; "me acompanha aqui" e trocar de tela (ele
-  percebe e se adapta); abrir tela de banco (pausa e avisa);
-  "para de olhar" (encerra na hora, selo some).
-- **Por que está pendente:** na nuvem rodaram lógica e testes
-  automatizados (746); janela sobre outros aplicativos, projeção
-  persistente e a sincronia da boca só testam de verdade no aparelho.
-- **Como concluir:** instalar a 2.2.0 por cima, seguir o roteiro do
-  relatório de build. Se algo falhar, copiar o registro de erros e
-  mandar para a Muse (traz projeção, mudanças detectadas, contexto
-  e montagens).
+### 1. Confirmar a 2.2.1 no POCO (correções do teste da 2.2.0)
+- [ ] Compartilhamento persistente: compartilhar uma vez → WhatsApp →
+  Instagram → Gerenciador de Anúncios, sem novo compartilhamento, com o
+  contexto acompanhando as trocas de app.
+- [ ] Latência real no flutuante (meta ~2 s após terminar de falar) —
+  conferir `fimFala->primeiroAudio` no diagnóstico.
+- [ ] Áudio no Instagram com vídeo: volume normal, sem efeito de
+  ligação; duck/rampa ao falar por cima.
+- [ ] Boca por sprites visível no flutuante e alinhada em
+  alongar/agachar; personagem parecido com o avatar da Mix (bermuda +
+  tênis) aprovado pelo Rosielson.
+- [ ] Espera natural: gestos espaçados, agachar raro, retorno imediato
+  ao chamar “Mix”; nada de gestos durante conversa/apontamento.
+- [ ] Pausa só explícita: ambiente/TV/terceiros não pausam; “pausa”,
+  “fica quieto” e “para de ouvir” funcionam.
 
-### 2. Criar a release v2.2.0 no GitHub (auto-atualização)
-- **O que falta:** publicar o APK 2.1.8 como release `v2.2.0` neste
-  repositório para o botão "verificar atualização" / comando "se atualiza"
-  encontrar a versão.
-- **Por que está pendente:** a integração do GitHub usada pela Mix lê
-  releases mas não cria release nem anexa arquivo.
-- **Como concluir:** passo manual de 1 minuto do Rosielson — GitHub →
-  `jarvis-rosielson` → Releases → Draft a new release → tag `v2.2.0` →
-  colar as notas prontas (a Mix entrega) → anexar `mix-2.1.8.apk` →
-  Publish. Alternativa permanente: token fino (Contents leitura/escrita só
-  neste repo) guardado pelo fluxo seguro da Mix — nunca em conversa.
+### 2. Revisão do Claude Code aguardando resumo do Rosielson
+- Roteiro em `REVISAO-CLAUDE-CODE.md`; ele vai colar no Claude Code,
+  receber o resumo e decidir o que corrigir. Nesta rodada o Claude
+  Code só analisa, sem alterar código.
+
+### 3. Criar a release v2.2.1 no GitHub (auto-atualização)
+- Publicar o APK `mix-2.2.1.apk` como release `v2.2.1` com as notas
+  prontas para o botão “verificar atualização” encontrar a versão.
+  A integração do GitHub lê releases, mas não cria release nem anexa
+  APK; é o passo manual de 1 minuto do Rosielson.
 
 ### 3. Colar as 3 chaves do Assistência UNI no aplicativo
 - **O que falta:** o Rosielson colar, dentro do aplicativo (Configurações →

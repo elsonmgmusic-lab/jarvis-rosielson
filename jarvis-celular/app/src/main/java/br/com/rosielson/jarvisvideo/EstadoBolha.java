@@ -231,6 +231,52 @@ public final class EstadoBolha {
         if (r != null) r.run();
     }
 
+    // ---------- vigia da sessão (2.2.1): serviço cobra a MainActivity ----------
+
+    /**
+     * Ponte da vigia de sessão: o ServicoBolha (sempre vivo com o Mix
+     * ligado) confere se a Live está conectada; se ficou sem conexão
+     * tempo demais, pede a reconexão à MainActivity por aqui — sem
+     * depender de tocar na bolinha. Quem escreve o estado é a
+     * MainActivity; quem lê e cobra é o serviço.
+     */
+    private static volatile boolean liveEsperada = false;
+    private static volatile boolean sessaoConectada = false;
+    private static volatile long sessaoSemConexaoDesdeMs = 0;
+    private static volatile Runnable aoPedirReconexaoSessao;
+
+    public static void definirLiveEsperada(boolean esperada) {
+        liveEsperada = esperada;
+        if (!esperada) sessaoSemConexaoDesdeMs = 0;
+    }
+
+    public static boolean liveEsperada() { return liveEsperada; }
+
+    public static void definirSessaoConectada(boolean conectada, long agoraMs) {
+        sessaoConectada = conectada;
+        if (conectada) {
+            sessaoSemConexaoDesdeMs = 0;
+        } else if (sessaoSemConexaoDesdeMs == 0) {
+            sessaoSemConexaoDesdeMs = agoraMs;
+        }
+    }
+
+    public static boolean sessaoConectada() { return sessaoConectada; }
+
+    /** Há quanto tempo a sessão está sem conexão (0 = conectada ou não esperada). */
+    public static long msSemConexao(long agoraMs) {
+        return sessaoSemConexaoDesdeMs == 0 ? 0 : agoraMs - sessaoSemConexaoDesdeMs;
+    }
+
+    public static void definirAoPedirReconexaoSessao(Runnable executor) {
+        aoPedirReconexaoSessao = executor;
+    }
+
+    public static void pedirReconexaoSessao() {
+        Runnable r = aoPedirReconexaoSessao;
+        if (r != null) r.run();
+    }
+
     /** Nível do microfone para a esfera pulsar igual à da tela principal. */
     public static void definirNivelMic(double nivel) {
         nivelMic = Math.max(0, Math.min(1, nivel));

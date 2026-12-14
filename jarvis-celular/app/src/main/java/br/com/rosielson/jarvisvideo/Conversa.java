@@ -20,14 +20,24 @@ package br.com.rosielson.jarvisvideo;
  * chamar "Mix" ou se estiver dentro da janela de conversa (45 s
  * depois que o Mix falou). Pedidos para parar de ouvir valem sempre,
  * mesmo sem o nome (privacidade).
+ *
+ * PAUSA (2.2.1, regra rígida): só pausa com comando EXPLÍCITO dirigido
+ * ao Mix — "pausa", "fica quieto", "fica em silêncio" (pausa de
+ * conversa) ou "para de ouvir" (desliga a escuta) — além de toque
+ * longo/botões. Conversa ambiente, TV, terceiros, "tô falando com
+ * outra pessoa", "espera", "não é com você" NÃO pausam: a pausa por
+ * intenção e a pergunta "quer que eu fique quieto?" foram removidas
+ * (teste real 2.2.0: pausava sozinho do nada). Na dúvida, continua
+ * ouvindo.
  */
 public class Conversa {
 
     public enum Estado {
         DESLIGADO, OUVINDO, PENSANDO, FALANDO, EXECUTANDO,
         AGUARDANDO_CONFIRMACAO, PAUSADO,
-        // "Tô falando com outra pessoa": microfone aberto, mas ele fica
-        // quieto e só escuta o comando de volta ("Mix, voltei").
+        // Pausa de conversa EXPLÍCITA ("Mix, pausa" / "fica quieto"):
+        // microfone aberto, mas ele fica quieto e só escuta o comando
+        // de volta ("Mix, voltei").
         PAUSADO_CONVERSA
     }
 
@@ -43,14 +53,11 @@ public class Conversa {
         // Pedido de edição enquanto uma edição já está rodando: o Mix
         // avisa falando que está editando e pede para aguardar.
         OCUPADO_EDITANDO,
-        // "Tô falando com outra pessoa": entra na pausa de conversa
-        // (quieto, só escutando o comando de volta).
+        // Comando explícito de pausa ("pausa", "fica quieto"): entra
+        // na pausa de conversa (quieto, só escutando o comando de volta).
         PAUSAR_CONVERSA,
         // "Mix, voltei": sai da pausa de conversa e retoma na hora.
-        RETOMAR_CONVERSA,
-        // Dúvida entre pausa e comando ("espera, corta..."): ele pergunta
-        // "quer que eu fique quieto um pouco?" antes de decidir.
-        PERGUNTAR_PAUSA
+        RETOMAR_CONVERSA
     }
 
     public static class Decisao {
@@ -80,10 +87,6 @@ public class Conversa {
     private long janelaAteMs = 0;
     private ComandoVoz.Resultado pendente = null;
     private int tentativasConfirmacao = 0;
-    /** Perguntou "quer que eu fique quieto?" e espera o sim/não. */
-    private boolean aguardandoConfirmacaoPausa = false;
-    /** Fala ambígua guardada: se ele disser "não", ela vira comando normal. */
-    private String falaAmbiguaPausa = "";
 
     public Estado estado() { return estado; }
     public boolean ativa() { return estado != Estado.DESLIGADO; }
@@ -242,10 +245,16 @@ public class Conversa {
         String[] tokens = f.split(" ");
         d.chamouNome = contemNome(tokens);
 
-        // Pausa de conversa ("tô falando com outra pessoa"): ele fica
-        // quieto e SÓ escuta o comando de volta. A conversa com a outra
-        // pessoa é ignorada por completo (sem responder, sem executar).
+        // Pausa de conversa explícita: ele fica quieto e SÓ escuta o
+        // comando de volta (ou o "para de ouvir", que desliga a
+        // escuta de vez). Todo o resto é ignorado por completo.
         if (estado == Estado.PAUSADO_CONVERSA) {
+            if (querPararDeOuvir(f, tokens, d.chamouNome)
+                    && !ehEcoDaPropriaFala(f, textoFaladoAtual)) {
+                pausar();
+                d.tipo = TipoDecisao.PAUSAR;
+                return d;
+            }
             if (querRetomarConversa(f, tokens, d.chamouNome)
                     && !ehEcoDaPropriaFala(f, textoFaladoAtual)) {
                 retomarConversa(agoraMs);
@@ -255,37 +264,6 @@ public class Conversa {
             return d;
         }
 
-        // Resposta à pergunta "quer que eu fique quieto um pouco?":
-        // sim pausa; não devolve a fala guardada como comando normal.
-        if (aguardandoConfirmacaoPausa) {
-            aguardandoConfirmacaoPausa = false;
-            if (ehConfirmacao(tokens)) {
-                d.interrompeuFala = estado == Estado.FALANDO;
-                pausarConversa();
-                falaAmbiguaPausa = "";
-                d.tipo = TipoDecisao.PAUSAR_CONVERSA;
-                return d;
-            }
-            if (ehNegacao(tokens)) {
-                String guardada = falaAmbiguaPausa;
-                falaAmbiguaPausa = "";
-                if (!guardada.isEmpty()) {
-                    // Reprocessa a fala original sem cair na dúvida de novo:
-                    // tira o "espera/segura" inicial e segue o fluxo normal.
-                    String semEspera = guardada.replaceFirst(
-                            "^(espera|segura|aguarda|perai|pera ai)\\b[ ,]*", "");
-                    // A pergunta foi respondida: sai do estado de
-                    // confirmação para o comando reprocessado fluir.
-                    estado = Estado.OUVINDO;
-                    return processarFala(semEspera, agoraMs, textoFaladoAtual);
-                }
-                d.tipo = TipoDecisao.IGNORAR;
-                return d;
-            }
-            // Nem sim nem não: trata como fala nova (a pergunta expira).
-            falaAmbiguaPausa = "";
-        }
-
         // Parar de ouvir vale sempre, mesmo sem chamar o nome.
         if (querPararDeOuvir(f, tokens, d.chamouNome)) {
             pausar();
@@ -293,23 +271,13 @@ public class Conversa {
             return d;
         }
 
-        // Pedido de pausa de conversa por INTENÇÃO (não frase exata):
-        // vale chamando o nome ou dentro da conversa em andamento.
-        // Na dúvida entre pausa e comando ("espera, corta de 10 a 20
-        // segundos"), pergunta antes em vez de pausar por engano.
+        // Pausa de conversa: SÓ comando explícito dirigido ao Mix
+        // ("pausa", "fica quieto", "fica em silêncio"), chamando o
+        // nome ou dentro da conversa em andamento. Intenção, espera,
+        // terceiros e ambiente NUNCA pausam (2.2.1); "espera, corta
+        // de 10 a 20 segundos" é comando de edição e segue o fluxo.
         boolean janela = janelaDeConversaAberta(agoraMs);
-        if (pausaAmbigua(f, tokens, d.chamouNome, janela)) {
-            aguardandoConfirmacaoPausa = true;
-            falaAmbiguaPausa = f;
-            d.interrompeuFala = estado == Estado.FALANDO;
-            // AGUARDANDO_CONFIRMACAO: o microfone continua aberto para
-            // ele responder "sim" ou "não" à pergunta.
-            if (estado != Estado.EXECUTANDO) estado = Estado.AGUARDANDO_CONFIRMACAO;
-            d.tipo = TipoDecisao.PERGUNTAR_PAUSA;
-            d.textoLimpo = tirarNomeEFiller(tokens);
-            return d;
-        }
-        if (querPausarConversa(f, tokens, d.chamouNome, janela)) {
+        if (querPausarExplicito(f, tokens, d.chamouNome, janela)) {
             d.interrompeuFala = estado == Estado.FALANDO;
             pausarConversa();
             d.tipo = TipoDecisao.PAUSAR_CONVERSA;
@@ -551,70 +519,42 @@ public class Conversa {
     }
 
     /**
-     * Intenção de pausar a conversa, em qualquer formulação natural —
-     * não exige frase exata. Padrões por palavras-chave e sinônimos,
-     * tolerando ordem e palavras extras:
-     * "tô falando com outra pessoa aqui", "espera que eu tô conversando
-     * aqui", "não é com você não", "segura aí um minuto", "deixa eu
-     * falar aqui rapidinho". Exige o nome ou a conversa em andamento,
-     * para a conversa ambiente não pausar sozinha. Comando de edição
-     * na mesma frase ("espera, corta...") NÃO pausa aqui — vira dúvida
-     * (pausaAmbigua) e ele pergunta antes.
+     * Comando EXPLÍCITO de pausa de conversa dirigido ao Mix (2.2.1):
+     * "pausa"/"pausar" como ordem, "fica quieto/quieta", "fica em
+     * silêncio", "fica calado/calada" — chamando o nome ou dentro da
+     * conversa em andamento. É a ÚNICA forma falada de pausar a
+     * conversa (além de toque longo/botões).
      *
-     * 2.1.5: a pausa exige contexto de outra pessoa ou um "espera"
-     * claro; fala dirigida ao Mix (pergunta, "te falando") nunca
-     * pausa. Na dúvida, não pausa.
+     * NÃO pausam: "tô falando com outra pessoa", "espera", "segura
+     * aí", "não é com você", "deixa eu falar aqui", conversa ambiente,
+     * TV e terceiros. A pausa por intenção (2.1.3–2.2.0) pausava
+     * sozinha no teste real e foi removida. Comando de edição na
+     * mesma frase ("pausa o vídeo e corta...") também não pausa:
+     * quem manda é o comando.
      */
-    public static boolean querPausarConversa(String f, String[] tokens,
-                                             boolean chamouNome, boolean janelaAberta) {
+    public static boolean querPausarExplicito(String f, String[] tokens,
+                                              boolean chamouNome, boolean janelaAberta) {
         if (f == null || tokens == null) return false;
         if (!chamouNome && !janelaAberta) return false;
-        if (temVerboComando(tokens)) return false; // dúvida: pergunta antes
-        boolean outraPessoa = temContextoOutraPessoa(f, tokens);
-        // Falando COM o Mix (pergunta, "te falando aqui"): nunca pausa,
-        // a menos que haja outra pessoa explícita na frase.
-        if (ehFalaDirigidaAoMix(f, tokens) && !outraPessoa) return false;
-
-        boolean falandoComAlguem = temAlgum(tokens, "falando", "conversando", "falar", "conversar")
-                && (outraPessoa
-                || (temAlgum(tokens, "aqui") && !temAlgum(tokens, "te", "voce", "contigo")));
-        boolean naoEComVoce = temAlgum(tokens, "nao")
-                && temAlgum(tokens, "voce", "contigo", "ti")
-                && (f.contains("nao e com") || f.contains("nao to falando")
-                || f.contains("nao estou falando") || f.contains("nao e pra voce")
-                || f.contains("nao e contigo") || f.contains("nao falei com voce"));
-        boolean deixaEuFalar = temAlgum(tokens, "deixa", "deixe")
-                && temAlgum(tokens, "falar", "conversar", "fala")
-                && temAlgum(tokens, "aqui", "rapidinho", "rapido", "pouco", "minuto")
-                && !temAlgum(tokens, "te");
-        boolean esperaCurta = temAlgum(tokens, "espera", "segura", "aguarda", "aguenta", "perai")
-                && temAlgum(tokens, "ai", "pouco", "minuto", "minutinho", "rapidinho",
-                "instante", "momento", "que", "eu");
-        boolean soUmMinuto = (f.contains("um minuto") || f.contains("um minutinho")
-                || f.contains("um instante") || f.contains("um momento"))
-                && temAlgum(tokens, "so", "espera", "segura", "aguarda", "da", "deixa");
-        boolean paraUmPouco = temAlgum(tokens, "para", "parar")
-                && temAlgum(tokens, "pouco", "minuto", "ai");
-        return falandoComAlguem || naoEComVoce || deixaEuFalar
-                || esperaCurta || soUmMinuto || paraUmPouco;
+        boolean ficaQuieto = f.contains("fica quieto") || f.contains("fica quieta")
+                || f.contains("fica em silencio") || f.contains("fica calado")
+                || f.contains("fica calada") || f.contains("fica em silencio ai");
+        boolean ordemPausa = temAlgum(tokens, "pausa", "pausar")
+                && !temAlgum(tokens, "video", "videos", "edicao", "musica", "som");
+        if (!ficaQuieto && !ordemPausa) return false;
+        // "pausa, corta de 10 a 20 segundos" é comando de edição com
+        // uma palavra de espera na frente: o comando manda, não pausa.
+        if (temVerboComando(tokens)) return false;
+        return true;
     }
 
     /**
-     * Dúvida entre pausa e comando: palavra de espera junto de um
-     * comando ("espera, corta de 10 a 20 segundos") ou "espera" solto.
-     * Nesses casos ele pergunta "quer que eu fique quieto um pouco?"
-     * em vez de pausar (ou executar) por engano.
+     * Compatibilidade: o nome antigo agora significa a regra nova —
+     * só comando explícito pausa (nunca intenção).
      */
-    public static boolean pausaAmbigua(String f, String[] tokens,
-                                       boolean chamouNome, boolean janelaAberta) {
-        if (f == null || tokens == null) return false;
-        if (!chamouNome && !janelaAberta) return false;
-        boolean palavraEspera = temAlgum(tokens, "espera", "segura", "aguarda", "perai", "aguenta");
-        if (!palavraEspera) return false;
-        if (temVerboComando(tokens)) return true;
-        // "espera" sozinho (sem complemento de pausa) também é dúvida.
-        String limpo = tirarNomeEFiller(tokens);
-        return limpo.equals("espera") || limpo.equals("segura") || limpo.equals("aguarda");
+    public static boolean querPausarConversa(String f, String[] tokens,
+                                             boolean chamouNome, boolean janelaAberta) {
+        return querPausarExplicito(f, tokens, chamouNome, janelaAberta);
     }
 
     /**
@@ -639,6 +579,24 @@ public class Conversa {
         if (chamouNome && (temAlgum(tokens, "volta", "continua")
                 || f.contains("fala ai"))) return true;
         return false;
+    }
+
+    /**
+     * Janela em que um comando explícito de pausa/parar de ouvir
+     * autoriza a ferramenta correspondente na Live: a chamada do
+     * modelo sem comando explícito recente é ignorada pelo app.
+     */
+    public static final long JANELA_COMANDO_EXPLICITO_MS = 10_000;
+
+    /** Houve comando explícito recente o bastante para autorizar a pausa? */
+    public static boolean comandoExplicitoRecente(long agoraMs, long comandoEmMs) {
+        return comandoEmMs > 0 && agoraMs - comandoEmMs <= JANELA_COMANDO_EXPLICITO_MS;
+    }
+
+    /** "Para de ouvir" explícito (desliga a escuta): vale sem o nome. */
+    public static boolean querPararDeOuvirExplicito(String f, String[] tokens,
+                                                    boolean chamouNome) {
+        return querPararDeOuvir(f, tokens, chamouNome);
     }
 
     private static boolean querPararDeOuvir(String f, String[] tokens, boolean chamouNome) {
@@ -773,6 +731,7 @@ public class Conversa {
             case FALANDO: return "Falando... pode falar por cima";
             case EXECUTANDO: return "Editando o vídeo... pode falar comigo";
             case PAUSADO: return "Pausado (não perturbe)";
+            case PAUSADO_CONVERSA: return "Pausado: diga \"Mix, voltei\" para retomar";
             default: return "Modo conversa desligado";
         }
     }

@@ -186,6 +186,79 @@ public final class SaidaVoz {
         return (short) ((pcm[i] & 0xff) | ((pcm[i + 1] & 0xff) << 8));
     }
 
+    // ---------- política de foco de áudio (2.2.1) ----------
+
+    /**
+     * Política de foco da voz do Mix (2.2.1): a voz sai como
+     * assistente/mídia (nunca fluxo de ligação) e o foco é transitório
+     * e educado — pedido só enquanto o Mix fala, com duck permitido.
+     * Vídeo de outro aplicativo (Instagram etc.) não fica "altão como
+     * ligação" nem é atropelado: com duck, o Mix abaixa a PRÓPRIA voz;
+     * com perda transitória, segura a fala sem gritar; ao recuperar,
+     * retoma pela rampa. Nada aqui aumenta o volume do sistema.
+     */
+    public static final class PoliticaFoco {
+        private PoliticaFoco() {}
+
+        /** Fator de ganho da voz do Mix enquanto outro áudio tem o foco (duck). */
+        public static final double FATOR_DUCK = 0.35;
+
+        public enum Acao {
+            /** Foco recuperado: retomar a fala com rampa. */
+            RETOMAR,
+            /** Outro áudio entrou: abaixar a própria voz com rampa (duck). */
+            DUCK,
+            /** Perda transitória: segurar a fala (pausar sem gritar). */
+            SEGURAR,
+            /** Perda definitiva: parar a fala atual e soltar o foco. */
+            PARAR,
+            IGNORAR
+        }
+
+        // Códigos de mudança de foco (valores da API do Android).
+        public static final int FOCO_GANHO = 1;
+        public static final int FOCO_PERDA = -1;
+        public static final int FOCO_PERDA_TRANSITORIA = -2;
+        public static final int FOCO_PERDA_TRANSITORIA_DUCK = -3;
+
+        /** O que fazer com a fala do Mix a cada mudança de foco. */
+        public static Acao decidir(int mudancaFoco, boolean mixFalando) {
+            switch (mudancaFoco) {
+                case FOCO_GANHO: return Acao.RETOMAR;
+                case FOCO_PERDA_TRANSITORIA_DUCK:
+                    return mixFalando ? Acao.DUCK : Acao.IGNORAR;
+                case FOCO_PERDA_TRANSITORIA:
+                    return mixFalando ? Acao.SEGURAR : Acao.IGNORAR;
+                case FOCO_PERDA: return Acao.PARAR;
+                default: return Acao.IGNORAR;
+            }
+        }
+
+        /** Fator de ganho efetivo da voz para cada ação de foco. */
+        public static double fatorPara(Acao acao) {
+            switch (acao) {
+                case DUCK: return FATOR_DUCK;
+                case SEGURAR:
+                case PARAR: return 0.0;
+                default: return 1.0;
+            }
+        }
+
+        /**
+         * O foco só é pedido enquanto o Mix fala (transitório com
+         * duck): fora da fala, nenhum foco é segurado — o vídeo do
+         * outro aplicativo toca no volume normal dele.
+         */
+        public static boolean devePedirFoco(boolean mixFalando, boolean focoJaPedido) {
+            return mixFalando && !focoJaPedido;
+        }
+
+        /** Terminou de falar: solta o foco na hora (o outro app des-ducka). */
+        public static boolean deveSoltarFoco(boolean mixFalando, boolean focoPedido) {
+            return !mixFalando && focoPedido;
+        }
+    }
+
     // ---------- fila única de fala ----------
 
     /**

@@ -401,20 +401,20 @@ public final class FerramentasLive {
                 "Cancela o pedido que estava aguardando confirmação, quando ele disser não.",
                 PARAM_VAZIO, false)).append(',');
         sb.append(funcao("parar_de_ouvir",
-                "Para de ouvir e pausa a conversa (não perturbe), quando ele pedir para parar.",
+                "Para de ouvir e desliga a escuta (não perturbe). SÓ chame com o comando explícito "
+                        + "\"para de ouvir\" dirigido a você. Nenhuma outra frase desliga a escuta; o "
+                        + "aplicativo ignora a chamada sem esse comando recente.",
                 PARAM_VAZIO, false)).append(',');
         sb.append(funcao("pausar_conversa",
-                "Pausa a conversa porque ele vai falar com outra pessoa: qualquer formulação natural "
-                        + "vale (\"tô falando com outra pessoa\", \"espera que eu tô conversando aqui\", "
-                        + "\"não é com você\", \"segura aí um minuto\", \"deixa eu falar aqui rapidinho\"). "
-                        + "Reconheça a INTENÇÃO, não a frase exata. NUNCA chame quando ele estiver falando "
-                        + "COM você: \"deixa eu te perguntar uma coisa\", \"tô te falando aqui\", \"me fala "
-                        + "uma coisa\", \"você tá me ouvindo?\" e qualquer pergunta dirigida a você são "
-                        + "conversa com você — responda a pergunta dele. Na dúvida, NÃO pause; só pause com "
-                        + "sinal claro de outra pessoa presente. O microfone continua aberto, mas você "
-                        + "fica em silêncio absoluto até ele dizer que voltou. Não confunda com um pedido "
-                        + "de edição que começa com \"espera\" (\"espera, corta...\"): nesse caso pergunte "
-                        + "\"quer que eu fique quieto um pouco?\" antes.",
+                "Pausa a conversa (fica quieto, só escutando o comando de volta). SÓ chame com "
+                        + "comando EXPLÍCITO dirigido a você: \"Mix, pausa\", \"pausa\", \"fica quieto\" "
+                        + "ou \"fica em silêncio\". NUNCA chame por intenção ou inferência: \"tô falando "
+                        + "com outra pessoa\", \"espera\", \"segura aí\", \"não é com você\", \"deixa eu "
+                        + "falar aqui\", conversa com terceiros, TV ou barulho de fundo NÃO pausam — "
+                        + "continue ouvindo e não pergunte se ele quer que você fique quieto. \"Espera, "
+                        + "corta de 10 a 20 segundos\" é comando de edição: execute o comando. Na dúvida, "
+                        + "NÃO pause. O aplicativo ignora chamadas sem comando explícito recente. Depois "
+                        + "da pausa confirmada, fique em silêncio absoluto até ele dizer que voltou.",
                 PARAM_VAZIO, false)).append(',');
         sb.append(funcao("retomar_conversa",
                 "Retoma a conversa depois da pausa: ele disse que voltou, em qualquer formulação "

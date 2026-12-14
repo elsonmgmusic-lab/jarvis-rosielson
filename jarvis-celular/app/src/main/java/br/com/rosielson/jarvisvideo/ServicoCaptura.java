@@ -92,6 +92,11 @@ public class ServicoCaptura extends Service {
     private long ultimaEntregaAnaliseMs = 0;
     private Ouvinte pedidoQuadroAtual;
     private long pedidoQuadroAtualMs = 0;
+    /** Último quadro amostrado (só memória, nunca salvo): responde o "agora" sem esperar quadro novo. */
+    private Bitmap ultimoQuadroCache;
+    private int densidadeCaptura = 0;
+    private int resizesMenoresSeguidos = 0;
+    private boolean modoConhecido = false;
 
     private final Handler principal = new Handler(Looper.getMainLooper());
     private final AtomicBoolean entregue = new AtomicBoolean(false);
@@ -130,8 +135,10 @@ public class ServicoCaptura extends Service {
             }
             larguraCaptura = tamanho[0];
             alturaCaptura = tamanho[1];
+            // 4 quadros: a conversão roda nesta thread e um buffer de
+            // 2 travava o produtor em aparelhos lentos (2.2.1).
             leitorImagem = ImageReader.newInstance(larguraCaptura, alturaCaptura,
-                    PixelFormat.RGBA_8888, 2);
+                    PixelFormat.RGBA_8888, 4);
             leitorImagem.setOnImageAvailableListener(this::aoQuadroDisponivel, tratadorCaptura);
             telaVirtual = projecao.createVirtualDisplay(
                     "MixCaptura", larguraCaptura, alturaCaptura, densidade,
@@ -209,6 +216,7 @@ public class ServicoCaptura extends Service {
             Bitmap bitmap = bitmapDeImagem(imagem);
             if (bitmap == null) return;
             try {
+                guardarQuadroCache(bitmap);
                 if (pedidoAtual) {
                     entregarQuadroAtual(jpegDeBitmap(bitmap));
                     return;
@@ -224,7 +232,8 @@ public class ServicoCaptura extends Service {
                 boolean relevante = assinaturaReferencia == null
                         || AcompanhamentoTela.mudancaRelevante(diferenca, mudancasSuavesSeguidas);
                 if (!relevante) return;
-                if (!AcompanhamentoTela.podeAnalisar(agora, ultimaEntregaAnaliseMs)
+                if (!AcompanhamentoTela.podeAnalisarMudanca(
+                        diferenca, agora, ultimaEntregaAnaliseMs)
                         && assinaturaReferencia != null) {
                     return; // segura a cota: a próxima amostra reavalia
                 }
@@ -238,6 +247,9 @@ public class ServicoCaptura extends Service {
                     RegistroErros.evento(this, "acompanhamento",
                             "mudança relevante detectada (dif="
                                     + String.format(java.util.Locale.ROOT, "%.3f", diferenca)
+                                    + (AcompanhamentoTela.trocouDeApp(
+                                            assinaturaReferencia, assinatura)
+                                            ? " trocaDeApp=sim" : "")
                                     + "); atualizando contexto");
                     principal.post(() -> destino.aoMudancaRelevante(jpeg));
                 }
@@ -251,6 +263,29 @@ public class ServicoCaptura extends Service {
                 try { imagem.close(); } catch (Throwable ignored) {}
             }
         }
+    }
+
+    /** Guarda uma cópia reduzida do quadro atual (só memória). */
+    private void guardarQuadroCache(Bitmap bitmap) {
+        try {
+            int maximo = 960;
+            Bitmap copia = bitmap.getWidth() > maximo
+                    ? Bitmap.createScaledBitmap(bitmap, maximo,
+                            Math.max(1, Math.round(bitmap.getHeight()
+                                    * (maximo / (float) bitmap.getWidth()))), true)
+                    : bitmap.copy(Bitmap.Config.ARGB_8888, false);
+            if (copia == null) return;
+            Bitmap antigo = ultimoQuadroCache;
+            ultimoQuadroCache = copia;
+            if (antigo != null && antigo != copia) antigo.recycle();
+        } catch (Throwable ignored) {}
+    }
+
+    /** JPEG do quadro em cache (pergunta "agora" com a tela parada). */
+    private byte[] jpegDoCache() {
+        Bitmap cache = ultimoQuadroCache;
+        if (cache == null || cache.isRecycled()) return null;
+        return jpegDeBitmap(cache);
     }
 
     /** Entrega o quadro pedido "agora" (pergunta sobre a tela atual). */
@@ -377,22 +412,94 @@ public class ServicoCaptura extends Service {
         }
 
         /**
-         * Android 14: conteúdo redimensionado = ele compartilhou só UM
-         * aplicativo (o seletor), não a tela inteira. Registra o modo
-         * e avisa — com app único, trocar de app encerra a projeção.
+         * Android 14: o conteúdo capturado mudou de tamanho. Resize
+         * sozinho NÃO é app único (2.2.1): rotação da tela inteira
+         * também redimensiona. A classificação compara o conteúdo
+         * com a tela nas duas orientações; rotação de tela inteira
+         * recria o leitor no tamanho novo, e só conteúdo
+         * consistentemente menor que a tela vira APP ÚNICO.
          */
         @Override
         public void onCapturedContentResize(int largura, int altura) {
-            modoAppUnico = true;
+            CapturaLogica.ModoConteudo modo = CapturaLogica.classificarResize(
+                    largura, altura, larguraTela, alturaTela, resizesMenoresSeguidos);
             RegistroErros.evento(ServicoCaptura.this, "captura",
-                    "projeção: APP ÚNICO (conteúdo " + largura + "x" + altura
-                            + "); tela inteira veria qualquer tela");
-            avisarModo();
+                    "projeção: resize conteúdo=" + largura + "x" + altura
+                            + " tela=" + larguraTela + "x" + alturaTela
+                            + " modo=" + modo + " resizesMenores=" + resizesMenoresSeguidos);
+            if (modo == CapturaLogica.ModoConteudo.TELA_INTEIRA) {
+                resizesMenoresSeguidos = 0;
+                modoAppUnico = false;
+                modoConhecido = true;
+                if (CapturaLogica.deveRecriarLeitor(
+                        larguraCaptura, alturaCaptura, largura, altura)) {
+                    larguraTela = largura;
+                    alturaTela = altura;
+                    recriarLeitorPara(largura, altura);
+                }
+                avisarModo();
+                return;
+            }
+            if (modo == CapturaLogica.ModoConteudo.APP_UNICO) {
+                modoAppUnico = true;
+                modoConhecido = true;
+                avisarModo();
+                return;
+            }
+            // Indeterminado: conta e espera evidência consistente.
+            if (largura * (long) altura < larguraTela * (long) alturaTela) {
+                resizesMenoresSeguidos++;
+                if (CapturaLogica.classificarResize(largura, altura,
+                        larguraTela, alturaTela, resizesMenoresSeguidos)
+                        == CapturaLogica.ModoConteudo.APP_UNICO) {
+                    modoAppUnico = true;
+                    modoConhecido = true;
+                    avisarModo();
+                }
+            }
         }
     };
 
+    /**
+     * Rotação/troca de tamanho da tela inteira: o VirtualDisplay muda
+     * de tamanho e o ImageReader acompanha (nova superfície), sem
+     * pedir consentimento de novo e sem derrubar a projeção.
+     */
+    private void recriarLeitorPara(int novaLargura, int novaAltura) {
+        if (tratadorCaptura == null) return;
+        tratadorCaptura.post(() -> {
+            try {
+                ImageReader novoLeitor = ImageReader.newInstance(
+                        novaLargura, novaAltura, PixelFormat.RGBA_8888, 4);
+                novoLeitor.setOnImageAvailableListener(
+                        this::aoQuadroDisponivel, tratadorCaptura);
+                if (telaVirtual != null) {
+                    telaVirtual.resize(novaLargura, novaAltura,
+                            densidadeCaptura > 0 ? densidadeCaptura : 320);
+                    telaVirtual.setSurface(novoLeitor.getSurface());
+                }
+                ImageReader antigo = leitorImagem;
+                leitorImagem = novoLeitor;
+                larguraCaptura = novaLargura;
+                alturaCaptura = novaAltura;
+                if (antigo != null) {
+                    try { antigo.setOnImageAvailableListener(null, null); } catch (Throwable ignored) {}
+                    try { antigo.close(); } catch (Throwable ignored) {}
+                }
+                // Tamanho novo: força uma análise fresca do contexto.
+                assinaturaReferencia = null;
+                ultimaAmostraMs = 0;
+                RegistroErros.evento(this, "acompanhamento",
+                        "leitor recriado para " + novaLargura + "x" + novaAltura
+                                + " (rotação acompanhada sem novo consentimento)");
+            } catch (Throwable t) {
+                RegistroErros.registrar(this, "acompanhamento: recriar leitor", t);
+            }
+        });
+    }
+
     private void avisarModo() {
-        if (modoAvisado) return;
+        if (modoAvisado || !modoConhecido) return;
         modoAvisado = true;
         final boolean inteira = !modoAppUnico;
         final Ouvinte destino = ouvinte;
@@ -423,14 +530,24 @@ public class ServicoCaptura extends Service {
         return dadosGuardados != null;
     }
 
-    /** Inicia o acompanhamento usando o token guardado (consome o token). */
+    /**
+     * O token guardado NUNCA inicia o acompanhamento (2.2.1): o modo
+     * dele é desconhecido (ele pode ter escolhido um aplicativo só
+     * no diálogo do "permitir tudo") e app único não percebe troca
+     * de aplicativo. O acompanhamento pede um consentimento novo de
+     * tela inteira; o token continua guardado para a leitura avulsa.
+     */
     public static void iniciarAcompanhamentoComTokenGuardado(Activity atividade,
                                                              OuvinteContinuo ouvinte) {
-        int codigo = codigoGuardado;
-        Intent dados = dadosGuardados;
-        codigoGuardado = 0;
-        dadosGuardados = null;
-        iniciarAcompanhamento(atividade, codigo, dados, ouvinte);
+        if (atividade != null) {
+            RegistroErros.evento(atividade, "acompanhamento",
+                    "token guardado recusado para acompanhamento: modo desconhecido; "
+                            + "pedir consentimento novo de tela inteira");
+        }
+        if (ouvinte != null) {
+            ouvinte.aoFalharContinuo("o acompanhamento pede a tela inteira de novo",
+                    CapturaLogica.COD_TOKEN_INVALIDO);
+        }
     }
 
     /** Captura usando o token guardado (consome o token). */
@@ -448,6 +565,12 @@ public class ServicoCaptura extends Service {
      */
     public static void capturar(Activity atividade, int codigoResultado, Intent dados, Ouvinte ouvinte) {
         if (ouvinte == null) return;
+        if (CapturaLogica.reutilizarSessaoViva(acompanhamentoAtivo())) {
+            // Acompanhamento ativo: quadro atual da sessão viva, sem
+            // projeção paralela (que derrubaria a sessão contínua).
+            capturarAgora(ouvinte);
+            return;
+        }
         if (atividade == null || dados == null) {
             ouvinte.aoFalhar("permissão de leitura da tela não concedida",
                     CapturaLogica.COD_SEM_PERMISSAO);
@@ -520,6 +643,31 @@ public class ServicoCaptura extends Service {
         }
         instancia.pedidoQuadroAtual = ouvinte;
         instancia.pedidoQuadroAtualMs = System.currentTimeMillis();
+        // Tela parada não gera quadro novo: responde do cache na
+        // hora, e uma vigia de prazo entrega o cache (ou falha com
+        // código) em vez de esperar para sempre.
+        Handler tratador = instancia.tratadorCaptura;
+        if (tratador != null) {
+            tratador.post(() -> {
+                if (instancia.pedidoQuadroAtual != ouvinte) return;
+                byte[] jpeg = instancia.jpegDoCache();
+                if (jpeg != null) instancia.entregarQuadroAtual(jpeg);
+            });
+            tratador.postDelayed(() -> {
+                if (instancia.pedidoQuadroAtual != ouvinte) return;
+                instancia.entregarQuadroAtual(instancia.jpegDoCache());
+            }, 2500);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration novaConfig) {
+        super.onConfigurationChanged(novaConfig);
+        // Rotação/troca de tela: amostra já (o resize do conteúdo
+        // recria o leitor se o tamanho mudou).
+        ultimaAmostraMs = 0;
+        RegistroErros.evento(this, "acompanhamento",
+                "configuração mudou (rotação/tela); amostrando já");
     }
 
     @Override
@@ -582,6 +730,11 @@ public class ServicoCaptura extends Service {
             larguraTela = Math.max(1, medidas.widthPixels);
             alturaTela = Math.max(1, medidas.heightPixels);
             int densidade = Math.max(1, medidas.densityDpi);
+            densidadeCaptura = densidade;
+            // Sem resize até aqui, o modo é o do consentimento pedido
+            // (tela inteira preselecionada); um resize de app único
+            // corrige isto na hora pela classificação.
+            modoConhecido = true;
             RegistroErros.evento(this, "captura",
                     "projeção obtida: tela=" + larguraTela + "x" + alturaTela
                             + " densidade=" + densidade);
@@ -715,6 +868,10 @@ public class ServicoCaptura extends Service {
         if (threadCaptura != null) {
             threadCaptura.quitSafely();
             threadCaptura = null;
+        }
+        if (ultimoQuadroCache != null) {
+            try { ultimoQuadroCache.recycle(); } catch (Throwable ignored) {}
+            ultimoQuadroCache = null;
         }
     }
 

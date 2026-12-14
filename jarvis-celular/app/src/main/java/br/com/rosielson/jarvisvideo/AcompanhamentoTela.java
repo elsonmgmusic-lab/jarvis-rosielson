@@ -106,14 +106,44 @@ public final class AcompanhamentoTela {
         return diferenca >= LIMIAR_MUDANCA_SUAVE && mudancasSuavesSeguidas >= 2;
     }
 
-    /** Intervalo de amostragem dos quadros (ms): leve, sem esquentar o aparelho. */
-    public static final long INTERVALO_AMOSTRA_MS = 2500;
+    /**
+     * Intervalo de amostragem dos quadros (ms): leve, sem esquentar o
+     * aparelho. 2.2.1: 1200 ms (antes 2500) — com 2,5 s + cota de
+     * 6 s, a troca de aplicativo demorava demais para ser percebida.
+     */
+    public static final long INTERVALO_AMOSTRA_MS = 1200;
     /** Tempo mínimo entre duas análises na nuvem (protege a cota da chave). */
-    public static final long INTERVALO_MIN_ANALISE_MS = 6000;
+    public static final long INTERVALO_MIN_ANALISE_MS = 3500;
+    /** Diferença que já é troca de aplicativo/tela: fura a cota mínima. */
+    public static final double LIMIAR_TROCA_APP = 0.22;
+    /** Mesmo furando a cota, análises não saem mais rápido que isto. */
+    public static final long INTERVALO_MIN_TROCA_MS = 1200;
 
     /** Pode analisar agora? (respeita o intervalo mínimo entre análises) */
     public static boolean podeAnalisar(long agoraMs, long ultimaAnaliseMs) {
         return agoraMs - ultimaAnaliseMs >= INTERVALO_MIN_ANALISE_MS;
+    }
+
+    /**
+     * A assinatura mudou o bastante para ser troca de aplicativo ou
+     * de tela (não só rolagem/animação)? Troca percebida na hora,
+     * sem esperar repetição de mudança suave.
+     */
+    public static boolean trocouDeApp(int[] assinaturaAntes, int[] assinaturaAgora) {
+        return diferenca(assinaturaAntes, assinaturaAgora) >= LIMIAR_TROCA_APP;
+    }
+
+    /**
+     * Pode analisar esta mudança agora? Mudança comum respeita a
+     * cota; troca de aplicativo fura a cota (com um respiro mínimo),
+     * para o contexto acompanhar ele de app em app sem atraso.
+     */
+    public static boolean podeAnalisarMudanca(double diferenca, long agoraMs,
+                                              long ultimaAnaliseMs) {
+        if (diferenca >= LIMIAR_TROCA_APP) {
+            return agoraMs - ultimaAnaliseMs >= INTERVALO_MIN_TROCA_MS;
+        }
+        return podeAnalisar(agoraMs, ultimaAnaliseMs);
     }
 
     // ---------- contexto atual ----------

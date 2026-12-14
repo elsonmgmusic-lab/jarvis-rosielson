@@ -106,9 +106,9 @@ public final class SessaoLive {
     /** Prazo para o servidor confirmar a abertura (setupComplete). */
     static final long PRAZO_SETUP_MS = 10_000;
     /** Sem nenhum quadro por este tempo (sessão aberta), manda ping. */
-    static final long SILENCIO_PING_MS = 45_000;
-    /** Sem nenhum quadro por este tempo, a sessão é dada como morta. */
-    static final long SILENCIO_MORTE_MS = 90_000;
+    static final long SILENCIO_PING_MS = 25_000;
+    /** Teto absoluto sem quadro (mesmo com pong): sessão morta. */
+    static final long SILENCIO_MORTE_MS = 120_000;
 
     private Socket socket;
     private OutputStream saidaSocket;
@@ -127,8 +127,6 @@ public final class SessaoLive {
     // ----- anti-eco (2.1.3): ele conversava consigo mesmo pelo eco -----
     private AudioManager gerenciadorAudio;
     private int modoAudioAnterior = AudioManager.MODE_NORMAL;
-    private boolean altoFalanteAnterior = false;
-    private int volumeChamadaAnterior = -1;
     /** Ganho digital da voz (2.1.4): o fluxo de voz sai baixo; padrão ALTO. */
     private volatile double ganhoSaida = SaidaVoz.VOLUME_PADRAO.ganho;
 
@@ -136,7 +134,7 @@ public final class SessaoLive {
     public void definirGanhoSaida(double ganho) {
         this.ganhoSaida = ganho > 0 ? ganho : SaidaVoz.VOLUME_PADRAO.ganho;
         // 2.1.5: troca de ganho caminha pela rampa (sem degrau de volume).
-        rampaSaida.definirAlvo(ganhoSaida * volumeReproducao);
+        aplicarAlvoRampa();
     }
 
     /**
@@ -180,15 +178,27 @@ public final class SessaoLive {
         return ultimoTurnoDuvidoso || ultimoTurnoFechadoDuvidoso;
     }
 
-    // ----- foco de áudio (2.1.6): outro app em primeiro plano não pode
-    // roubar o microfone/áudio sem o Mix perceber e se recuperar -----
+    // ----- foco de áudio educado (2.2.1): transitório com duck, só
+    // enquanto o Mix fala; a voz sai como assistente/mídia, nunca
+    // como ligação (sem MODE_IN_COMMUNICATION permanente, sem forçar
+    // alto-falante de chamada nem subir volume do sistema) -----
     private android.media.AudioFocusRequest pedidoFocoAudio;
     private volatile boolean focoAudioConcedido = false;
+    private volatile boolean focoPedido = false;
+    /** Fator de foco sobre o ganho (1 = normal, duck/segurar conforme a política). */
+    private volatile double fatorFoco = 1.0;
+    /** Fala segurada por perda transitória de foco (retoma no ganho). */
+    private volatile boolean falaSeguradaPorFoco = false;
     /** Estado de primeiro/segundo plano e do serviço de microfone (diagnóstico). */
     private volatile boolean emSegundoPlano = false;
     private volatile boolean servicoMicAtivo = false;
     private volatile boolean micMudoDetectado = false;
-    /** Ouvinte de foco de áudio (criado sob demanda: usa o ouvinte da sessão). */
+
+    /** Alvo único da rampa: ganho escolhido x fator anti-eco x fator de foco. */
+    private void aplicarAlvoRampa() {
+        rampaSaida.definirAlvo(ganhoSaida * volumeReproducao * fatorFoco);
+    }
+
     private AudioManager.OnAudioFocusChangeListener ouvinteFoco() {
         return mudanca -> {
             String nome = mudanca == AudioManager.AUDIOFOCUS_GAIN ? "GANHOU"
@@ -196,30 +206,52 @@ public final class SessaoLive {
                     : mudanca == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ? "PERDEU_TRANSITORIO"
                     : mudanca == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ? "PERDEU_COM_DUCK"
                     : "codigo=" + mudanca;
-            ouvinte.aoEvento("foco de áudio: " + nome
-                    + " (segundoPlano=" + emSegundoPlano + " servicoMic=" + servicoMicAtivo + ")");
-            if (mudanca == AudioManager.AUDIOFOCUS_GAIN) {
-                focoAudioConcedido = true;
-                // Foco de volta: se o microfone estava mudo, recria o gravador.
-                if (micMudoDetectado) recriarGravador("foco de áudio recuperado");
-            } else if (mudanca == AudioManager.AUDIOFOCUS_LOSS
-                    || mudanca == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                focoAudioConcedido = false;
-                // Não silencia por conta própria: o serviço de microfone
-                // segura a captura; só registra e pede o foco de volta.
-                pedirFocoAudioAtrasado();
+            SaidaVoz.PoliticaFoco.Acao acao = SaidaVoz.PoliticaFoco.decidir(mudanca, falando);
+            ouvinte.aoEvento("foco de áudio: " + nome + " acao=" + acao
+                    + " falando=" + falando + " segundoPlano=" + emSegundoPlano
+                    + " servicoMic=" + servicoMicAtivo);
+            switch (acao) {
+                case RETOMAR:
+                    focoAudioConcedido = true;
+                    fatorFoco = 1.0;
+                    falaSeguradaPorFoco = false;
+                    aplicarAlvoRampa();
+                    if (micMudoDetectado) recriarGravador("foco de áudio recuperado");
+                    break;
+                case DUCK:
+                    // Outro áudio entrou: abaixa a PRÓPRIA voz com rampa.
+                    fatorFoco = SaidaVoz.PoliticaFoco.fatorPara(acao);
+                    aplicarAlvoRampa();
+                    break;
+                case SEGURAR:
+                    // Perda transitória: segura a fala sem gritar; o
+                    // áudio espera na fila e retoma no ganho do foco.
+                    fatorFoco = SaidaVoz.PoliticaFoco.fatorPara(acao);
+                    falaSeguradaPorFoco = true;
+                    aplicarAlvoRampa();
+                    break;
+                case PARAR:
+                    focoAudioConcedido = false;
+                    fatorFoco = 1.0;
+                    falaSeguradaPorFoco = false;
+                    aplicarAlvoRampa();
+                    interromperReproducao();
+                    break;
+                default:
+                    break;
             }
         };
     }
 
-    private void pedirFocoAudio() {
-        if (gerenciadorAudio == null) return;
+    /** Pede o foco transitório com duck — só no início da fala do Mix. */
+    private void pedirFocoFala() {
+        if (gerenciadorAudio == null || !SaidaVoz.PoliticaFoco.devePedirFoco(true, focoPedido)) return;
         try {
             if (pedidoFocoAudio == null) {
                 pedidoFocoAudio = new android.media.AudioFocusRequest.Builder(
-                        AudioManager.AUDIOFOCUS_GAIN)
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                         .setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                .setUsage(AudioAttributes.USAGE_ASSISTANT)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                 .build())
                         .setOnAudioFocusChangeListener(ouvinteFoco())
@@ -227,25 +259,25 @@ public final class SessaoLive {
                         .build();
             }
             int resultado = gerenciadorAudio.requestAudioFocus(pedidoFocoAudio);
+            focoPedido = true;
             focoAudioConcedido = resultado == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            ouvinte.aoEvento("foco de áudio: pedido "
+            ouvinte.aoEvento("foco de áudio: pedido transitório (duck) "
                     + (focoAudioConcedido ? "concedido" : "aguardando/negado (" + resultado + ")"));
         } catch (Exception e) {
             ouvinte.aoEvento("foco de áudio: erro ao pedir (" + e.getClass().getSimpleName() + ")");
         }
     }
 
-    private void pedirFocoAudioAtrasado() {
-        new Thread(() -> {
-            dormir(2000);
-            if (querConectar && !focoAudioConcedido) pedirFocoAudio();
-        }, "live-foco").start();
-    }
-
-    private void abandonarFocoAudio() {
-        if (gerenciadorAudio == null || pedidoFocoAudio == null) return;
+    /** Solta o foco ao fim da fala: o vídeo do outro aplicativo des-ducka. */
+    private void soltarFocoFala() {
+        if (gerenciadorAudio == null || pedidoFocoAudio == null
+                || !SaidaVoz.PoliticaFoco.deveSoltarFoco(falando, focoPedido)) return;
         try { gerenciadorAudio.abandonAudioFocusRequest(pedidoFocoAudio); } catch (Exception ignored) {}
+        focoPedido = false;
         focoAudioConcedido = false;
+        fatorFoco = 1.0;
+        falaSeguradaPorFoco = false;
+        aplicarAlvoRampa();
     }
 
     // ----- primeiro/segundo plano (2.1.6): diagnóstico e recuperação -----
@@ -283,58 +315,46 @@ public final class SessaoLive {
         }
     }
 
-    private void entrarModoComunicacao() {
+    /**
+     * Prepara a saída de voz (2.2.1): NÃO usa MODE_IN_COMMUNICATION
+     * (era o "altão como ligação" no Instagram: modo de chamada +
+     * fluxo de voz com volume forçado). O modo do aparelho fica como
+     * está, nenhum volume do sistema é alterado, e a voz sai pela
+     * trilha de assistente com o limitador suave. O AEC continua na
+     * captura (AcousticEchoCanceler/NoiseSuppressor) somado ao filtro
+     * por referência — sem depender de modo de ligação.
+     */
+    private void prepararSaidaAudio() {
         if (gerenciadorAudio == null) return;
-        pedirFocoAudio();
         try {
             modoAudioAnterior = gerenciadorAudio.getMode();
-            gerenciadorAudio.setMode(AudioManager.MODE_IN_COMMUNICATION);
-            // 2.1.4: no modo de comunicação a saída pode ir para o
-            // alto-falante de ouvido (voz bem baixa). Força o alto-falante
-            // principal e sobe o volume do fluxo de voz durante a sessão;
-            // tudo é restaurado ao sair. O AEC continua com a referência
-            // do fluxo de voz, então o eco segue cancelado.
-            try {
-                altoFalanteAnterior = gerenciadorAudio.isSpeakerphoneOn();
-                gerenciadorAudio.setSpeakerphoneOn(true);
-            } catch (Exception ignored) {}
-            try {
-                volumeChamadaAnterior = gerenciadorAudio.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
-                int maximo = gerenciadorAudio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL);
-                int alvo = Math.max(volumeChamadaAnterior, (int) Math.round(maximo * 0.9));
-                gerenciadorAudio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, alvo, 0);
-            } catch (Exception ignored) {}
-            // 2.1.5: o volume do fluxo sobe de uma vez aqui; o ganho do
-            // PCM recomeça baixo e sobe pela rampa, para a primeira
-            // frase não estourar na troca de modo.
             rampaSaida.reiniciarDe(ganhoSaida * volumeReproducao * 0.35,
                     ganhoSaida * volumeReproducao);
-            ouvinte.aoEvento("áudio: modo de comunicação ligado (AEC com referência do fluxo de voz)"
-                    + "; saída: alto-falante principal, fluxo de voz, ganho digital "
-                    + String.format(java.util.Locale.ROOT, "%.1f", ganhoSaida) + "x");
+            ouvinte.aoEvento("áudio: saída como assistente (sem modo de ligação); modo do aparelho="
+                    + modoAudioAnterior + " (não alterado); ganho digital "
+                    + String.format(java.util.Locale.ROOT, "%.1f", ganhoSaida)
+                    + "x com limitador de pico " + SaidaVoz.TETO_PICO
+                    + "; foco transitório com duck só durante a fala");
         } catch (Exception e) {
-            ouvinte.aoEvento("áudio: não consegui ligar o modo de comunicação ("
+            ouvinte.aoEvento("áudio: não consegui preparar a saída ("
                     + e.getClass().getSimpleName() + ")");
         }
     }
 
-    private void sairModoComunicacao() {
-        abandonarFocoAudio();
+    /** Encerra a parte de áudio: solta o foco; o modo nunca foi alterado. */
+    private void restaurarSaidaAudio() {
+        falando = false; // deveSoltarFoco exige !falando
+        soltarFocoFala();
         if (gerenciadorAudio == null) return;
         try {
-            gerenciadorAudio.setSpeakerphoneOn(altoFalanteAnterior);
-        } catch (Exception ignored) {}
-        try {
-            if (volumeChamadaAnterior >= 0) {
-                gerenciadorAudio.setStreamVolume(
-                        AudioManager.STREAM_VOICE_CALL, volumeChamadaAnterior, 0);
-                volumeChamadaAnterior = -1;
+            int modoAtual = gerenciadorAudio.getMode();
+            if (modoAtual != modoAudioAnterior) {
+                ouvinte.aoEvento("áudio: modo do aparelho mudou durante a sessão ("
+                        + modoAudioAnterior + " -> " + modoAtual + "); não foi o Mix");
             }
         } catch (Exception ignored) {}
-        try {
-            gerenciadorAudio.setMode(modoAudioAnterior);
-        } catch (Exception ignored) {}
     }
+
     /**
      * Depois do barge-in local, descarta o áudio velho do turno
      * interrompido — com prazo (2.1.6): se o servidor não fechar o
@@ -347,6 +367,13 @@ public final class SessaoLive {
 
     // ----- vigia de turno (2.1.6): ele falou e o modelo não respondeu -----
     private final VigiaTurno.Vigia vigia = new VigiaTurno.Vigia();
+    private final VigiaTurno.MedidorLatencia medidorLatencia = new VigiaTurno.MedidorLatencia();
+    private volatile boolean aguardandoPrimeiroAudio = false;
+    private volatile long ultimoNivelFalaUsuarioMs = 0;
+    private volatile boolean goAwayPendente = false;
+    private volatile long goAwayEmMs = 0;
+    private volatile boolean reconexaoPreventiva = false;
+    private volatile int renovacoesPreventivas = 0;
     private volatile int geracaoVigia = 0;
     private volatile boolean vigiaReconectando = false;
     private volatile int turnosSemResposta = 0;
@@ -398,7 +425,7 @@ public final class SessaoLive {
             return;
         }
         querConectar = true;
-        entrarModoComunicacao();
+        prepararSaidaAudio();
         threadConexao = new Thread(this::lacoConexao, "sessao-live");
         threadConexao.start();
     }
@@ -431,7 +458,7 @@ public final class SessaoLive {
         enviador.parar();
         fecharSocket();
         pararAudio();
-        sairModoComunicacao();
+        restaurarSaidaAudio();
     }
 
     /** Silencia o microfone (manda silêncio) sem fechar a sessão. */
@@ -478,6 +505,20 @@ public final class SessaoLive {
                 ouvinte.aoEvento("sessão Live caiu: " + diagnostico.resumoTecnico()
                         + " duracaoSessao=" + duracaoSessao + "ms estavel=" + estavel
                         + " decorridoTotal=" + decorrido + "ms tentativas=" + tentativasConexao);
+                if (reconexaoPreventiva) {
+                    // Renovação preventiva/goAway: reconecta já, no mesmo
+                    // modelo e com retomada — sem backoff, sem escada e
+                    // sem avisar "queda" (a conversa continua quente).
+                    reconexaoPreventiva = false;
+                    renovacoesPreventivas++;
+                    inicioTentativasEm = System.currentTimeMillis();
+                    tentativasConexao = 0;
+                    registroTentativas.setLength(0);
+                    ouvinte.aoEvento("sessão Live: renovação preventiva #" + renovacoesPreventivas
+                            + " — reconectando já (retomada=" + (!handleRetomada.isEmpty()) + ")");
+                    dormir(300);
+                    continue;
+                }
                 if (!estavel) limparHandleRetomada("sessão instável");
                 if (diagnostico.tipo == DiagnosticoConexao.Tipo.CHAVE_RECUSADA
                         || diagnostico.tipo == DiagnosticoConexao.Tipo.COTA) {
@@ -620,7 +661,9 @@ public final class SessaoLive {
             Quadro quadro = lerQuadroComVigia(entrada);
             if (quadro == null) {
                 long agora = System.currentTimeMillis();
-                if (setupPronto && agora - ultimoQuadroEm > SILENCIO_MORTE_MS) {
+                if (setupPronto && (RedeReconexao.sessaoMortaPorSilencio(
+                        agora, ultimoQuadroEm, ultimoPingEm)
+                        || agora - ultimoQuadroEm > SILENCIO_MORTE_MS)) {
                     throw new ErroLive(DiagnosticoConexao.classificarExcecao(
                             DiagnosticoConexao.Etapa.LIVE,
                             new java.net.SocketTimeoutException("Read timed out: a sessão Live "
@@ -628,7 +671,7 @@ public final class SessaoLive {
                             DiagnosticoConexao.StatusRede.INDETERMINADO));
                 }
                 if (setupPronto && agora - ultimoQuadroEm > SILENCIO_PING_MS
-                        && agora - ultimoPingEm > 15_000) {
+                        && agora - ultimoPingEm > 10_000) {
                     ultimoPingEm = agora;
                     enviarQuadro(9, new byte[0]); // enfileira; falha vira ENVIO_LOCAL
                 }
@@ -665,6 +708,9 @@ public final class SessaoLive {
                 case ERRO_SERVIDOR:
                     throw new ErroLive(DiagnosticoConexao.classificarMensagemServidorLive(ev.texto));
                 case SETUP_PRONTO:
+                    goAwayPendente = false;
+                    medidorLatencia.reiniciar();
+                    aguardandoPrimeiroAudio = false;
                     setupPronto = true;
                     setupFoiPronto = true;
                     setupConfirmadoEm = System.currentTimeMillis();
@@ -689,7 +735,23 @@ public final class SessaoLive {
                 case AUDIO: {
                     boolean descartar = janelaDescarte.deveDescartar(System.currentTimeMillis());
                     if (descartar) break; // áudio do turno interrompido (dentro do prazo)
-                    if (ev.audioPcm != null && ev.audioPcm.length > 0) filaAudio.offer(ev.audioPcm);
+                    if (ev.audioPcm != null && ev.audioPcm.length > 0) {
+                        if (aguardandoPrimeiroAudio) {
+                            aguardandoPrimeiroAudio = false;
+                            VigiaTurno.MedidorLatencia.Resultado lat =
+                                    medidorLatencia.primeiroAudio(System.currentTimeMillis());
+                            ouvinte.aoEvento("latência turno: fimFala->primeiroAudio="
+                                    + lat.latenciaAudioMs + "ms fimFala->transcricaoFinal="
+                                    + lat.latenciaTranscricaoMs + "ms meta="
+                                    + VigiaTurno.META_LATENCIA_RESPOSTA_MS + "ms dentroDaMeta="
+                                    + lat.dentroDaMeta
+                                    + (lat.motivo.isEmpty() ? "" : " motivo=" + lat.motivo)
+                                    + " servicoMic=" + servicoMicAtivo
+                                    + " foco=" + focoAudioConcedido
+                                    + " renovacoesPreventivas=" + renovacoesPreventivas);
+                        }
+                        filaAudio.offer(ev.audioPcm);
+                    }
                     break;
                 }
                 case TRANSCRICAO_ENTRADA:
@@ -714,6 +776,7 @@ public final class SessaoLive {
                         // Vigia de turno: ele falou — a resposta tem que vir.
                         vigia.transcricaoUsuario(transcricaoEntradaTurno.toString(),
                                 System.currentTimeMillis());
+                        medidorLatencia.transcricao(System.currentTimeMillis());
                         // Filtro anti-eco por conteúdo: a entrada repete o
                         // que o Mix acabou de falar? É o eco voltando,
                         // não é o Rosielson. Atenua o microfone por um
@@ -737,7 +800,7 @@ public final class SessaoLive {
                                 // ganho escolhido (o laço de reprodução aplica
                                 // ganhoSaida * volumeReproducao no PCM).
                                 volumeReproducao = FiltroEco.VOLUME_REDUZIDO;
-                                rampaSaida.definirAlvo(ganhoSaida * volumeReproducao);
+                                aplicarAlvoRampa();
                                 ouvinte.aoEvento("eco repetido: ganho de reprodução reduzido (fator "
                                         + volumeReproducao + " sobre "
                                         + String.format(java.util.Locale.ROOT, "%.1f", ganhoSaida) + "x)");
@@ -800,15 +863,15 @@ public final class SessaoLive {
                     }
                     break;
                 case VAI_DESCONECTAR:
-                    // goAway: encerra esta sessão de forma diagnosticada. Se ela
-                    // foi estável, o laço reconecta no mesmo modelo; se foi
-                    // rápida, a escada avança (nada de ciclo).
-                    ouvinte.aoEvento("sessão Live: o servidor avisou que vai desconectar (goAway)");
-                    throw new ErroLive(DiagnosticoConexao.classificarExcecao(
-                            DiagnosticoConexao.Etapa.LIVE,
-                            new IOException("o servidor encerrou a sessão (goAway, modelo "
-                                    + modelo + ")"),
-                            DiagnosticoConexao.StatusRede.INDETERMINADO));
+                    // goAway (2.2.1): não derruba no meio da fala. Marca
+                    // pendente; a vigia fecha em janela segura (ninguém
+                    // falando) ou no prazo máximo, e o laço reconecta já
+                    // no mesmo modelo com o handle de retomada.
+                    goAwayPendente = true;
+                    goAwayEmMs = System.currentTimeMillis();
+                    ouvinte.aoEvento("sessão Live: goAway recebido; renovando em janela segura "
+                            + "(prazo máximo " + (RedeReconexao.PRAZO_GOAWAY_MS / 1000) + "s)");
+                    break;
                 default:
                     break;
             }
@@ -1141,7 +1204,25 @@ public final class SessaoLive {
             if (!querConectar || !setupPronto || geracao != geracaoVigia) break;
             long agora = System.currentTimeMillis();
             VigiaTurno.Acao acao = vigia.avaliar(agora);
+            if (vigia.fimFalaMs() >= 0 && !vigia.respondeu()) {
+                medidorLatencia.fimDaFala(vigia.fimFalaMs());
+                aguardandoPrimeiroAudio = true;
+            }
+            long ultimaFala = Math.max(ultimoNivelFalaUsuarioMs, fimFalaEmMs);
+            if (RedeReconexao.deveRenovarSessao(
+                    setupConfirmadoEm > 0 ? agora - setupConfirmadoEm : 0,
+                    falando, vigia.turnoAberto(),
+                    ultimaFala > 0 ? agora - ultimaFala : Long.MAX_VALUE,
+                    goAwayPendente, goAwayPendente ? agora - goAwayEmMs : 0)) {
+                ouvinte.aoEvento("sessão Live: renovação preventiva em janela segura (idade="
+                        + (setupConfirmadoEm > 0 ? (agora - setupConfirmadoEm) / 1000 : 0)
+                        + "s goAway=" + goAwayPendente + " servicoMic=" + servicoMicAtivo + ")");
+                reconexaoPreventiva = true;
+                fecharSocket(); // o laço reconecta já, com retomada
+                break;
+            }
             if (acao == VigiaTurno.Acao.FORCAR_FIM_TURNO) {
+                medidorLatencia.turnoForcado();
                 turnosSemResposta++;
                 ouvinte.aoEvento("vigia de turno: ele falou e o modelo não respondeu em "
                         + (VigiaTurno.PRAZO_FORCAR_MS / 1000) + "s; forçando o fim do turno "
@@ -1303,6 +1384,7 @@ public final class SessaoLive {
                         ? detectorInterrupcao.usuarioFalando()
                         : nivelMic > 0.10;
                 vigia.nivelFalaUsuario(eleFalando && !micSilenciado, agora);
+                if (eleFalando && !micSilenciado) ultimoNivelFalaUsuarioMs = agora;
                 if (disparou) {
                     // Ele falou por cima: para a reprodução JÁ (corte
                     // local, sem esperar o servidor) e descarta o áudio
@@ -1421,9 +1503,9 @@ public final class SessaoLive {
                 + "; supressão de ruído: " + (nsLigado ? "ligada" : "indisponível")
                 + "; ganho automático do aparelho: " + (agcLigado ? "ligado" : "indisponível")
                 + "; fonte=" + AudioEntrada.nomeFonte(fonteMicAtual)
-                + "; modo de comunicação: " + (gerenciadorAudio != null
-                        && gerenciadorAudio.getMode() == AudioManager.MODE_IN_COMMUNICATION
-                        ? "sim" : "não"));
+                + "; modo do aparelho: " + (gerenciadorAudio != null
+                        ? String.valueOf(gerenciadorAudio.getMode()) : "?")
+                + " (Mix não usa modo de ligação)");
     }
 
     private void liberarEfeitosAudio() {
@@ -1446,15 +1528,15 @@ public final class SessaoLive {
                 AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioTrack trilha;
         try {
-            // Fluxo de voz (USAGE_VOICE_COMMUNICATION): é a referência
-            // que o cancelamento de eco do aparelho usa para apagar a
-            // própria voz do microfone. Com STREAM_MUSIC o AEC não tinha
-            // a referência certa e o eco voltava como "fala do usuário".
-            // 2.1.6: baixa latência e buffer mínimo — sem acúmulo de
-            // áudio, o corte da interrupção soa na hora, como ligação.
+            // Saída como assistente (2.2.1): USAGE_ASSISTANT +
+            // CONTENT_TYPE_SPEECH — mídia/assistente, nunca fluxo de
+            // ligação. O eco é tratado pelo AEC da captura + filtro
+            // por referência (FiltroEco/Interrupcao), sem depender do
+            // modo de comunicação. Baixa latência e buffer mínimo:
+            // sem acúmulo de áudio, o corte da interrupção soa na hora.
             trilha = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build())
                     .setAudioFormat(new AudioFormat.Builder()
@@ -1471,7 +1553,7 @@ public final class SessaoLive {
                 throw new IOException("alto-falante não inicializou");
             }
             try { trilha.setVolume(1.0f); } catch (Exception ignored) {}
-            ouvinte.aoEvento("saída de voz: alto-falante principal (fluxo de voz), ganho digital "
+            ouvinte.aoEvento("saída de voz: assistente/mídia (USAGE_ASSISTANT), ganho digital "
                     + String.format(java.util.Locale.ROOT, "%.1f", ganhoSaida)
                     + "x com rampa de 150ms e teto de pico 0.89 (ponto único de ganho)");
         } catch (Exception e) {
@@ -1484,15 +1566,16 @@ public final class SessaoLive {
                     android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
             trilha.play();
             while (querConectar && reprodutor == trilha) {
-                byte[] trecho = filaAudio.poll(200, TimeUnit.MILLISECONDS);
+                byte[] trecho = filaAudio.poll(100, TimeUnit.MILLISECONDS);
                 if (trecho == null) {
                     if (falando) {
                         // Fila vazia por um respiro: a fala terminou.
-                        dormir(200);
+                        dormir(150);
                         if (filaAudio.isEmpty() && falando) {
                             falando = false;
                             nivelSaidaAtual = 0;
                             fimFalaEmMs = System.currentTimeMillis();
+                            soltarFocoFala();
                             ouvinte.aoEstadoFala(false);
                         }
                     }
@@ -1501,7 +1584,19 @@ public final class SessaoLive {
                 if (!falando) {
                     falando = true;
                     inicioFalaAtualMs = System.currentTimeMillis();
+                    pedirFocoFala();
                     ouvinte.aoEstadoFala(true);
+                }
+                if (falaSeguradaPorFoco) {
+                    // Foco transitório perdido: segura o áudio na fila
+                    // (sem gritar por cima do outro aplicativo) até o
+                    // foco voltar ou ele interromper falando por cima.
+                    trilha.pause();
+                    while (falaSeguradaPorFoco && querConectar && reprodutor == trilha) {
+                        dormir(50);
+                    }
+                    if (!querConectar || reprodutor != trilha) break;
+                    try { trilha.play(); } catch (Exception ignored) {}
                 }
                 // 2.1.5: ganho num único ponto (o PCM), com rampa de
                 // ~150 ms e teto de pico — trocar de modo/fluxo não
@@ -1536,6 +1631,8 @@ public final class SessaoLive {
             falando = false;
             nivelSaidaAtual = 0;
             fimFalaEmMs = System.currentTimeMillis();
+            falaSeguradaPorFoco = false;
+            soltarFocoFala();
             ouvinte.aoEstadoFala(false);
         }
     }

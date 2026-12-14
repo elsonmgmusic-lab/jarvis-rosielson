@@ -8,6 +8,18 @@ em [docs/DIARIO.md](docs/DIARIO.md).
 
 ## [Não publicado]
 
+### Corrigido (Mix no celular 2.2.1 — 2026-12-14)
+
+- **Mix 2.2.1:** revisão completa a partir do teste real da 2.2.0 —
+  pausa só com comando explícito, sessão Live quente no flutuante com
+  latência registrada, compartilhamento sempre de tela inteira com
+  troca de app detectada, áudio sem modo de ligação (duck/rampa),
+  personagem regenerado do avatar da Mix (bermuda + tênis), boca por
+  sprites e gestos naturais de espera. Roteiro de análise para o
+  Claude Code em `jarvis-celular/REVISAO-CLAUDE-CODE.md` (só análise,
+  sem alterar código nesta rodada). Detalhes em
+  `jarvis-celular/CHANGELOG.md`.
+
 ### Adicionado (Mix no celular 2.1.9 e 2.2.0 — 2026-12-14)
 
 - **Mix 2.1.9:** personagem desenhado no estilo avatar 3D (saiu o
