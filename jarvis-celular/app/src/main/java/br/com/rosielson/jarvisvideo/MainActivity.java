@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
     private static final int COD_NOTIFICACOES = 22;
 
     /** Versão desta entrega (comparada com a release do GitHub na auto-atualização). */
-    private static final String VERSAO_ATUAL = "2.2.2";
+    private static final String VERSAO_ATUAL = "2.2.3";
 
     private Editor editor;
     private VozLegenda vozLegenda;
@@ -855,6 +855,26 @@ public class MainActivity extends Activity {
         });
         painelBolha.addView(botaoBolha);
         atualizarBotaoBolha();
+
+        // 2.2.3: acesso ao uso — o Mix sabe o aplicativo em primeiro
+        // plano pelo pacote, sem adivinhar pela imagem da tela.
+        painelBolha.addView(botao("👁  Permitir saber o aplicativo aberto", "#38E1FF", v -> {
+            if (temAcessoUsoApps()) {
+                mostrarStatus("Acesso ao uso já liberado: eu sei o aplicativo aberto "
+                        + "pelo sistema, sem adivinhar.");
+                return;
+            }
+            try {
+                startActivity(new Intent(
+                        android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                mostrarStatus("Na lista, toque em Mix e ligue \"Permitir acesso ao "
+                        + "uso\". Depois volte — eu passo a saber o aplicativo "
+                        + "certinho no acompanhamento de tela.");
+            } catch (Exception e) {
+                mostrarStatus("Não consegui abrir a tela do acesso ao uso. "
+                        + "Configurações do celular → Acesso ao uso → Mix → permitir.");
+            }
+        }));
 
         // Visual flutuante (2.1.8): personagem do Rosielson ou bolinha.
         botaoPersonagem = botao("🧍  Personagem flutuante: ligado", "#38E1FF", v -> {
@@ -2318,6 +2338,7 @@ public class MainActivity extends Activity {
         janelaLiveAte = System.currentTimeMillis() + Conversa.JANELA_CONVERSA_MS;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (sessaoLive == null) sessaoLive = new SessaoLive(ouvinteLive);
+        prepararFonteMic(sessaoLive);
         sessaoLive.definirGerenciadorAudio((AudioManager) getSystemService(AUDIO_SERVICE));
         sessaoLive.definirGanhoSaida(volumeVoz.ganho);
         sessaoLive.definirHandleRetomada(getSharedPreferences("jarvisvideo", MODE_PRIVATE)
@@ -2327,6 +2348,21 @@ public class MainActivity extends Activity {
         armarWatchdogLive();
         atualizarEstadoUI();
         atualizarEstadoLive();
+    }
+
+    /**
+     * Fonte do microfone lembrada (2.2.3): a sessão começa na fonte
+     * que transcreveu bem da última vez e guarda a nova quando ela
+     * transcreve de verdade — sem perder os primeiros turnos de cada
+     * sessão na fonte que neste aparelho transcreve vazio.
+     */
+    private void prepararFonteMic(SessaoLive sessao) {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("jarvisvideo", MODE_PRIVATE);
+        int lembrada = prefs.getInt("fonte_mic_live", -1);
+        if (lembrada > 0) sessao.definirFonteInicial(lembrada);
+        sessao.definirOuvinteFonteBoa(fonte -> prefs.edit()
+                .putInt("fonte_mic_live", fonte).apply());
     }
 
     /**
@@ -2431,6 +2467,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (sessaoLive == null) sessaoLive = new SessaoLive(ouvinteLive);
+        prepararFonteMic(sessaoLive);
         sessaoLive.definirGerenciadorAudio((AudioManager) getSystemService(AUDIO_SERVICE));
         sessaoLive.definirGanhoSaida(volumeVoz.ganho);
         sessaoLive.conectar(chave, vozEscolhida);
@@ -3027,19 +3064,26 @@ public class MainActivity extends Activity {
             case "ajustar_configuracao": {
                 configAplicadaNoTurno = true;
                 ConfiguracaoVoz.Resultado c = configuracaoDeLive(r.texto, r.aplicativo);
-                String confirmacao = aplicarConfiguracao(c);
-                RegistroErros.evento(this, "config-voz", "live: " + c.tipo + " -> " + c.valor);
-                if (c.tipo == ConfiguracaoVoz.Tipo.BOLINHA && "ligar".equals(c.valor)
-                        && ServicoBolha.permissaoConcedida(this)) {
-                    // 2.1.7: a bolinha ainda está sendo colocada na tela;
-                    // a confirmação final vem do aplicativo quando ela
-                    // aparecer de verdade. O modelo não confirma antes.
-                    responderLive(chamada, "O aplicativo está colocando a bolinha na tela "
-                            + "agora e confirma falando assim que ela aparecer de verdade. "
-                            + "Diga só \"um instante\" e não confirme o modo flutuante ainda.");
-                } else {
-                    responderLive(chamada, confirmacao + " Confirme ao Rosielson em uma frase curta.");
-                }
+                // 2.2.3: aplicar configuração mexe na tela (animação do
+                // pulo, botões) e esta thread ("ferramentas-live") não
+                // tem Looper — o ValueAnimator quebrava aqui, o app
+                // fechava e o flutuante nunca aparecia (teste 14/12).
+                // Tudo na thread da tela, como os outros casos.
+                runOnUiThread(() -> {
+                    String confirmacao = aplicarConfiguracao(c);
+                    RegistroErros.evento(this, "config-voz", "live: " + c.tipo + " -> " + c.valor);
+                    if (c.tipo == ConfiguracaoVoz.Tipo.BOLINHA && "ligar".equals(c.valor)
+                            && ServicoBolha.permissaoConcedida(this)) {
+                        // 2.1.7: a bolinha ainda está sendo colocada na tela;
+                        // a confirmação final vem do aplicativo quando ela
+                        // aparecer de verdade. O modelo não confirma antes.
+                        responderLive(chamada, "O aplicativo está colocando a bolinha na tela "
+                                + "agora e confirma falando assim que ela aparecer de verdade. "
+                                + "Diga só \"um instante\" e não confirme o modo flutuante ainda.");
+                    } else {
+                        responderLive(chamada, confirmacao + " Confirme ao Rosielson em uma frase curta.");
+                    }
+                });
                 break;
             }
             case "permitir_tudo":
@@ -3942,6 +3986,13 @@ public class MainActivity extends Activity {
     private boolean sensivelPausadoAtual = false;
     private AcompanhamentoTela.Contexto contextoTelaAtual;
     private long ultimoComentarioTelaMs = 0;
+    // 2.2.3: backoff da análise de tela após 429 + identificação do
+    // aplicativo pelo pacote em primeiro plano (UsageStats).
+    private long proximaAnaliseTelaMs = 0;
+    private long esperaCotaTelaMs = AcompanhamentoTela.ESPERA_COTA_INICIAL_MS;
+    private boolean avisouCotaTela = false;
+    private boolean jaAvisouUsoApps = false;
+    private String ultimoPacoteTela = "";
 
     private void lerTela() {
         pedirTela(TelaVoz.Pedido.LER);
@@ -4299,6 +4350,19 @@ public class MainActivity extends Activity {
             falar(acompanhamentoGuiado ? AcompanhamentoTela.FALA_LIGADO_GUIADO
                     : AcompanhamentoTela.FALA_LIGADO);
             mostrarStatus("Acompanhando sua tela em tempo real.");
+            // 2.2.3: sem o "acesso ao uso" o Mix não sabe o aplicativo
+            // pelo pacote e pode errar o nome — avisa uma vez, com o
+            // caminho exato (botão nas Configurações do Mix).
+            if (!temAcessoUsoApps() && !jaAvisouUsoApps) {
+                jaAvisouUsoApps = true;
+                handler.postDelayed(() -> {
+                    if (destruida || !acompanhamentoAtivo) return;
+                    falarOuAvisarLive("Um aviso rápido, Rosielson: para eu saber o "
+                            + "aplicativo certinho sem adivinhar, libera o acesso ao uso "
+                            + "nas Configurações do Mix, no botão \"Permitir saber o "
+                            + "aplicativo aberto\". É uma vez só.");
+                }, 6000);
+            }
         }, 900);
     }
 
@@ -4390,15 +4454,127 @@ public class MainActivity extends Activity {
         };
     }
 
+    /** O Android liberou o "acesso ao uso" (saber o app em primeiro plano)? */
+    private boolean temAcessoUsoApps() {
+        try {
+            android.app.AppOpsManager ops = (android.app.AppOpsManager)
+                    getSystemService(APP_OPS_SERVICE);
+            if (ops == null) return false;
+            int modo = ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(), getPackageName());
+            return modo == android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Pacote do aplicativo em primeiro plano agora (UsageStats), ou ""
+     * sem o acesso liberado. É a fonte confiável do nome do app —
+     * nunca o palpite do Gemini pela imagem (2.2.3).
+     */
+    private String pacoteEmPrimeiroPlano() {
+        if (!temAcessoUsoApps()) return "";
+        try {
+            android.app.usage.UsageStatsManager usm =
+                    (android.app.usage.UsageStatsManager)
+                            getSystemService(USAGE_STATS_SERVICE);
+            if (usm == null) return "";
+            long agora = System.currentTimeMillis();
+            android.app.usage.UsageEvents eventos =
+                    usm.queryEvents(agora - 20_000, agora);
+            android.app.usage.UsageEvents.Event ev =
+                    new android.app.usage.UsageEvents.Event();
+            String ultimo = "";
+            while (eventos.hasNextEvent()) {
+                eventos.getNextEvent(ev);
+                int tipo = ev.getEventType();
+                if (tipo == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED
+                        || tipo == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    if (ev.getPackageName() != null) ultimo = ev.getPackageName();
+                }
+            }
+            return ultimo;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Rótulo do aplicativo no sistema (nome como aparece no celular). */
+    private String rotuloDoPacote(String pacote) {
+        if (pacote == null || pacote.isEmpty()) return null;
+        try {
+            android.content.pm.ApplicationInfo info =
+                    getPackageManager().getApplicationInfo(pacote, 0);
+            CharSequence rotulo = getPackageManager().getApplicationLabel(info);
+            return rotulo == null ? null : rotulo.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Atualiza o aplicativo do contexto pelo pacote, sem gastar cota:
+     * troca de app é percebida na hora e certa, mesmo com a análise
+     * de imagem em backoff de 429.
+     */
+    private void atualizarAppLocal() {
+        String pacote = pacoteEmPrimeiroPlano();
+        if (pacote.isEmpty() || pacote.equals(ultimoPacoteTela)) return;
+        ultimoPacoteTela = pacote;
+        String nome = IdentificadorApp.nomeAmigavel(pacote, rotuloDoPacote(pacote));
+        runOnUiThread(() -> {
+            if (!acompanhamentoAtivo) return;
+            AcompanhamentoTela.Contexto anterior = contextoTelaAtual;
+            AcompanhamentoTela.Contexto novo = new AcompanhamentoTela.Contexto();
+            if (anterior != null) {
+                novo.tela = anterior.tela;
+                novo.elementos = anterior.elementos;
+                novo.sensivel = anterior.sensivel;
+            }
+            novo.aplicativo = nome;
+            novo.atualizadoEmMs = System.currentTimeMillis();
+            contextoTelaAtual = novo;
+            RegistroErros.evento(this, "acompanhamento",
+                    "aplicativo pelo pacote: " + nome + " (" + pacote + ")");
+            if (liveAtivo && sessaoLive != null && sessaoLive.conectada()) {
+                sessaoLive.enviarTextoSistema(AcompanhamentoTela.resumoParaModelo(novo));
+            }
+            long agora = System.currentTimeMillis();
+            if (AcompanhamentoTela.deveComentar(acompanhamentoGuiado, anterior, novo,
+                    agora, ultimoComentarioTelaMs)) {
+                ultimoComentarioTelaMs = agora;
+                falarOuAvisarLive(AcompanhamentoTela.fraseMudancaContexto(anterior, novo));
+            }
+        });
+    }
+
     /** Atualiza o contexto da tela a partir de uma mudança relevante. */
     private void analisarContextoTela(byte[] jpeg) {
         if (!acompanhamentoAtivo) return;
+        // 2.2.3: o aplicativo vem do pacote, na hora e sem cota.
+        atualizarAppLocal();
+        long agora = System.currentTimeMillis();
+        if (!AcompanhamentoTela.podeAnalisarAposCota(agora, proximaAnaliseTelaMs)) {
+            // Backoff de 429: não martela a análise a cada quadro.
+            return;
+        }
+        final String pacote = pacoteEmPrimeiroPlano();
+        final String nomeApp = IdentificadorApp.nomeAmigavel(pacote, rotuloDoPacote(pacote));
+        final String instrucao = nomeApp.isEmpty()
+                ? AcompanhamentoTela.INSTRUCAO_CONTEXTO
+                : IdentificadorApp.instrucaoComApp(nomeApp);
         new Thread(() -> {
             try {
                 String resposta = executarComRodizio(
-                        c -> GeminiConsulta.lerImagem(c, jpeg, AcompanhamentoTela.INSTRUCAO_CONTEXTO));
-                AcompanhamentoTela.Contexto novo = AcompanhamentoTela.interpretarContexto(
+                        c -> GeminiConsulta.lerImagem(c, jpeg, instrucao));
+                esperaCotaTelaMs = AcompanhamentoTela.ESPERA_COTA_INICIAL_MS;
+                avisouCotaTela = false;
+                AcompanhamentoTela.Contexto doGemini = AcompanhamentoTela.interpretarContexto(
                         resposta, System.currentTimeMillis());
+                // O aplicativo é o do pacote; o Gemini só descreve.
+                AcompanhamentoTela.Contexto novo = IdentificadorApp.mesclar(
+                        doGemini, pacote, rotuloDoPacote(pacote));
                 runOnUiThread(() -> {
                     if (!acompanhamentoAtivo) return;
                     if (novo.sensivel) {
@@ -4413,6 +4589,12 @@ public class MainActivity extends Activity {
                         return;
                     }
                     sensivelPausadoAtual = false;
+                    // 2.2.3: contexto vazio nunca apaga um contexto bom.
+                    if (!AcompanhamentoTela.contextoSubstituivel(novo)) {
+                        RegistroErros.evento(this, "acompanhamento",
+                                "contexto vazio ignorado (mantido o anterior)");
+                        return;
+                    }
                     AcompanhamentoTela.Contexto anterior = contextoTelaAtual;
                     contextoTelaAtual = novo;
                     RegistroErros.evento(this, "acompanhamento",
@@ -4420,15 +4602,40 @@ public class MainActivity extends Activity {
                     if (liveAtivo && sessaoLive != null && sessaoLive.conectada()) {
                         sessaoLive.enviarTextoSistema(AcompanhamentoTela.resumoParaModelo(novo));
                     }
-                    long agora = System.currentTimeMillis();
+                    long agoraUi = System.currentTimeMillis();
                     if (AcompanhamentoTela.deveComentar(acompanhamentoGuiado, anterior, novo,
-                            agora, ultimoComentarioTelaMs)) {
-                        ultimoComentarioTelaMs = agora;
+                            agoraUi, ultimoComentarioTelaMs)) {
+                        ultimoComentarioTelaMs = agoraUi;
                         falarOuAvisarLive(AcompanhamentoTela.fraseMudancaContexto(anterior, novo));
                     }
                 });
             } catch (Exception e) {
-                RegistroErros.registrar(this, "acompanhamento: analisar contexto", e);
+                DiagnosticoConexao.Resultado diag =
+                        diagnosticoDe(e, DiagnosticoConexao.Etapa.CONSULTA);
+                if (diag != null && diag.tipo == DiagnosticoConexao.Tipo.COTA) {
+                    // 2.2.3: 429 na análise de tela — backoff dobrando
+                    // e aviso claro UMA vez por episódio (antes só
+                    // registrava a exceção e tentava no próximo quadro).
+                    long espera = esperaCotaTelaMs;
+                    proximaAnaliseTelaMs = System.currentTimeMillis() + espera;
+                    esperaCotaTelaMs = AcompanhamentoTela.proximaEsperaCota(espera);
+                    RegistroErros.evento(this, "acompanhamento",
+                            "cota 429 na análise de tela: próxima tentativa em "
+                                    + (espera / 1000) + "s");
+                    if (!avisouCotaTela) {
+                        avisouCotaTela = true;
+                        runOnUiThread(() -> {
+                            mostrarStatus("Cota da chave do Google no limite: "
+                                    + "análise de tela em espera.");
+                            falarOuAvisarLive("A cota da chave do Google acabou por agora, "
+                                    + "Rosielson. Continuo sabendo em qual aplicativo você "
+                                    + "está e tento a análise da tela de novo em instantes. "
+                                    + "Com as três chaves do UNI isso some.");
+                        });
+                    }
+                } else {
+                    RegistroErros.registrar(this, "acompanhamento: analisar contexto", e);
+                }
             }
         }, "contexto-tela").start();
     }
@@ -5976,6 +6183,13 @@ public class MainActivity extends Activity {
      * aplicativo e ouve a verdade — nunca "ativei" sem bolinha.
      */
     private void sairParaModoFlutuante(ConfiguracaoVoz.AcaoBolha acao, boolean falarConfirmacao) {
+        // 2.2.3: sempre na thread da tela — quem chama pode estar numa
+        // thread de fundo (ferramentas da Live), onde o ValueAnimator
+        // do pulo quebra e a saída nunca acontece.
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread(() -> sairParaModoFlutuante(acao, falarConfirmacao));
+            return;
+        }
         // 2.1.9: o flutuante só aparece FORA do aplicativo (nunca os
         // dois personagens juntos). A sequência é: o personagem da
         // tela estala e PULA para fora do app; o app sai da frente;
@@ -6020,15 +6234,28 @@ public class MainActivity extends Activity {
             }
         });
         animador.addListener(new android.animation.AnimatorListenerAdapter() {
-            private boolean cancelado = false;
+            private boolean terminou = false;
+            private void concluir() {
+                // 2.2.3: cancelar a animação NÃO cancela a saída — o
+                // pulo é enfeite; sair para o flutuante é a função.
+                if (terminou) return;
+                terminou = true;
+                aoTerminar.run();
+            }
             @Override public void onAnimationCancel(android.animation.Animator a) {
-                cancelado = true;
+                concluir();
             }
             @Override public void onAnimationEnd(android.animation.Animator a) {
-                if (!cancelado) aoTerminar.run();
+                concluir();
             }
         });
-        animador.start();
+        try {
+            animador.start();
+        } catch (Exception e) {
+            // Sem animação (thread sem Looper, view morta): sai direto.
+            RegistroErros.registrar(this, "bolha: pulo de saída sem animação", e);
+            aoTerminar.run();
+        }
     }
 
     /** Pouso de volta: ao reabrir o app, o personagem aterrissa na tela. */
@@ -6080,9 +6307,9 @@ public class MainActivity extends Activity {
                     if (falarConfirmacao) falarOuAvisarLive(confirmacao);
                     return;
                 }
-                if (System.currentTimeMillis() - inicio > 3500) {
+                if (System.currentTimeMillis() - inicio > 5000) {
                     RegistroErros.evento(MainActivity.this, "bolha",
-                            "personagem flutuante NÃO apareceu fora do app em 3,5s:"
+                            "personagem flutuante NÃO apareceu fora do app em 5s:"
                                     + " sobreposição=" + ServicoBolha.permissaoConcedida(MainActivity.this)
                                     + " servicoRodando=" + ServicoBolha.estaRodando()
                                     + " flutuanteHabilitado=" + bolinhaHabilitada()
@@ -6097,6 +6324,11 @@ public class MainActivity extends Activity {
                     mostrarStatus(falha);
                     if (falarConfirmacao) falarOuAvisarLive(falha);
                     return;
+                }
+                // 2.2.3: se o serviço caiu no caminho, tenta subir de
+                // novo antes de desistir (a vigia só monta com ele vivo).
+                if (!ServicoBolha.estaRodando() && jarvisLigadoPeloUsuario) {
+                    bolhaAtiva = ServicoBolha.iniciar(MainActivity.this);
                 }
                 EstadoBolha.solicitarSincroniaBolha();
                 handler.postDelayed(this, 150);

@@ -153,6 +153,13 @@ public final class SessaoLive {
     /** Referência do eco esperado: nível de saída recente com decaimento. */
     private volatile double ecoReferencia = 0;
     private final StringBuilder transcricaoSaidaTurno = new StringBuilder();
+    /**
+     * Últimas falas do Mix (2.2.3), atravessando turnos: o eco volta
+     * no turno SEGUINTE, quando transcricaoSaidaTurno já foi limpa —
+     * comparar só com o turno atual deixava o fragmento de eco
+     * passar como fala dele. Guarda os últimos ~800 caracteres.
+     */
+    private final StringBuilder saidaRecenteEco = new StringBuilder();
     private final StringBuilder transcricaoEntradaTurno = new StringBuilder();
     private volatile boolean ultimoTurnoEco = false;
     private volatile long silencioAteMs = 0;
@@ -845,10 +852,20 @@ public final class SessaoLive {
                                 ? System.currentTimeMillis() - fimFalaEmMs : 0;
                         if (!ultimoTurnoEco && FiltroEco.ehEco(
                                 transcricaoEntradaTurno.toString(),
-                                transcricaoSaidaTurno.toString(), falando, desdeFim)) {
+                                saidaRecenteEco.toString(), falando, desdeFim)) {
                             ultimoTurnoEco = true;
                             vigia.turnoIgnorado(); // eco não é turno dele
                             contadorEcos.registrarEco();
+                            // 2.2.3: eco confirmado pelo conteúdo ensina o
+                            // estimador — antes ele só aprendia no falso
+                            // alarme restaurado, e o eco que o servidor
+                            // confirmava nunca era aprendido (ciclo).
+                            detectorInterrupcao.referencia().aprenderFalsoAlarme(
+                                    detectorInterrupcao.razaoUltimoDisparo());
+                            enviarTextoSistema("[aviso interno] A última entrada era eco "
+                                    + "da sua própria voz voltando pelo microfone, não era "
+                                    + "o Rosielson falando. Ignore essa entrada, não responda "
+                                    + "a ela e continue a conversa de onde estava.");
                             silencioAteMs = System.currentTimeMillis() + FiltroEco.SILENCIO_POS_ECO_MS;
                             ouvinte.aoEvento("eco detectado e ignorado: a entrada repete a fala "
                                     + "do Mix " + Privacidade.resumo(transcricaoEntradaTurno.toString())
@@ -873,7 +890,13 @@ public final class SessaoLive {
                     ouvinte.aoTranscricaoEntrada(ev.texto);
                     break;
                 case TRANSCRICAO_SAIDA:
-                    if (ev.texto != null) transcricaoSaidaTurno.append(ev.texto);
+                    if (ev.texto != null) {
+                        transcricaoSaidaTurno.append(ev.texto);
+                        saidaRecenteEco.append(ev.texto);
+                        if (saidaRecenteEco.length() > 800) {
+                            saidaRecenteEco.delete(0, saidaRecenteEco.length() - 800);
+                        }
+                    }
                     vigia.atividadeModelo(System.currentTimeMillis());
                     ouvinte.aoTranscricaoSaida(ev.texto);
                     break;
@@ -887,6 +910,16 @@ public final class SessaoLive {
                     String latencia = inicioInterrupcaoLocalMs > 0
                             ? " latenciaServidor=" + (agora - inicioInterrupcaoLocalMs) + "ms"
                             : "";
+                    // 2.2.3: se a entrada deste turno já foi classificada
+                    // como eco pelo conteúdo, a "confirmação" do servidor
+                    // era o eco — o estimador aprende esse nível para o
+                    // próximo disparo não repetir o ciclo.
+                    if (ultimoTurnoEco) {
+                        detectorInterrupcao.referencia().aprenderFalsoAlarme(
+                                detectorInterrupcao.razaoUltimoDisparo());
+                        ouvinte.aoEvento("interrupção confirmada pelo servidor era eco "
+                                + "(conteúdo repetia a fala do Mix); estimador aprendeu o eco");
+                    }
                     ouvinte.aoEvento("interrupção confirmada pelo servidor (ele falou por cima)"
                             + latencia);
                     inicioInterrupcaoLocalMs = 0;
@@ -972,12 +1005,19 @@ public final class SessaoLive {
             statsTurno.reiniciar();
             return;
         }
-        if (houveTranscricaoTurno) contadorEcos.registrarFalaReal();
+        if (houveTranscricaoTurno) {
+            contadorEcos.registrarFalaReal();
+            // 2.2.3: esta fonte transcreveu de verdade — a tela guarda
+            // para a próxima sessão já começar nela.
+            OuvinteFonteBoa ob = ouvinteFonteBoa;
+            if (ob != null && !ultimoTurnoDuvidoso) ob.aoFonteBoa(fonteMicAtual);
+        }
         // Comparador de fontes: voz baixa repetida troca para a fonte
-        // de maior nível útil neste aparelho.
+        // de maior nível útil neste aparelho (nível BRUTO: é o nível
+        // real de cada fonte, sem o ganho maquiar).
         boolean baixa = statsTurno.vozBaixa();
         int recomendada = comparadorFontes.registrarTurno(
-                fonteMicAtual, statsTurno.nivelVoz(), baixa);
+                fonteMicAtual, statsTurno.nivelVozBruto(), baixa);
         if (baixa) {
             long agora = System.currentTimeMillis();
             if (agora - ultimoAvisoVozBaixaMs > 20_000) {
@@ -991,6 +1031,9 @@ public final class SessaoLive {
             fonteMicAtual = recomendada;
             geracaoMic++;
             turnosVaziosSeguidos = 0;
+            // 2.2.3: eco e ganho são por fonte — reaprender os dois.
+            detectorInterrupcao.trocarFonte();
+            ganhoMic.reiniciar();
             ouvinte.aoEvento("microfone Live: fonte trocada pelo comparador para "
                     + AudioEntrada.nomeFonte(recomendada) + " (nível útil maior neste aparelho)");
             AudioRecord rec = gravador;
@@ -1337,6 +1380,33 @@ public final class SessaoLive {
     // fluxo de voz. O comparador troca se outra fonte entregar nível
     // útil maior neste aparelho.
     private volatile int fonteMicAtual = AudioEntrada.FONTE_VOICE_COMMUNICATION;
+
+    /** Avisa qual fonte transcreveu bem (a tela guarda para a próxima sessão). */
+    public interface OuvinteFonteBoa {
+        void aoFonteBoa(int fonte);
+    }
+
+    private volatile OuvinteFonteBoa ouvinteFonteBoa;
+
+    public void definirOuvinteFonteBoa(OuvinteFonteBoa ouvinte) {
+        this.ouvinteFonteBoa = ouvinte;
+    }
+
+    /**
+     * Fonte inicial lembrada da última sessão que transcreveu bem
+     * (2.2.3): sem isto, toda sessão recomeçava na fonte que neste
+     * aparelho transcreve vazio e perdia os primeiros turnos.
+     */
+    public void definirFonteInicial(int fonte) {
+        for (int f : AudioEntrada.ORDEM_FONTES) {
+            if (f == fonte) {
+                fonteMicAtual = fonte;
+                return;
+            }
+        }
+    }
+
+    public int fonteMicAtual() { return fonteMicAtual; }
     private volatile int taxaCapturaAtual = LiveProtocolo.TAXA_ENTRADA;
     private volatile int geracaoMic = 0;
     private final AudioEntrada.Ganho ganhoMic = new AudioEntrada.Ganho();
@@ -1446,6 +1516,7 @@ public final class SessaoLive {
                 boolean adaptarGanho = !falando
                         && (fimFalaEmMs <= 0 || agora - fimFalaEmMs > 500);
                 byte[] trecho = ganhoMic.aplicar(trecho16, adaptarGanho);
+                statsTurno.registrarPosGanho(trecho);
                 double nivelMic = micSilenciado ? 0 : LiveProtocolo.nivelPcm(trecho);
                 ouvinte.aoNivelMic(nivelMic);
                 // Referência do eco (2.1.6): saída pós-ganho limitada a
@@ -1485,8 +1556,13 @@ public final class SessaoLive {
                     }
                 }
                 if (corteSuave.suspeitando()) {
+                    // 2.2.3: confirma só com fala FORTE acima do eco da
+                    // voz já abafada — o eco cai junto com o abafamento,
+                    // a voz dele não. Era o elo que faltava no ciclo de
+                    // interrupções falsas do teste de 14/12.
+                    boolean forte = detectorInterrupcao.forte(nivelMic, saidaRef);
                     Interrupcao.CorteSuave.Acao passo =
-                            corteSuave.avaliar(agora, detectorInterrupcao.usuarioFalando());
+                            corteSuave.avaliar(agora, detectorInterrupcao.usuarioFalando(), forte);
                     if (passo == Interrupcao.CorteSuave.Acao.CORTAR) {
                         // Ele continuou falando: corta de vez (sem esperar
                         // o servidor) e descarta o resto do turno velho.
@@ -1524,7 +1600,8 @@ public final class SessaoLive {
                     double fator = agora < silencioAteMs
                             ? FiltroEco.FATOR_ECO
                             : FiltroEco.fatorEnvio(nivelMic, ecoReferencia, falando,
-                                    detectorInterrupcao.usuarioFalando());
+                                    detectorInterrupcao.usuarioFalando(),
+                                    corteSuave.suspeitando());
                     enviar = fator >= 1.0 ? trecho : FiltroEco.atenuar(trecho, fator);
                 }
                 enviarTexto(LiveProtocolo.montarAudioEntrada(
@@ -1554,6 +1631,10 @@ public final class SessaoLive {
         fonteMicAtual = AudioEntrada.proximaFonte(fonteMicAtual);
         geracaoMic++;
         turnosVaziosSeguidos = 0;
+        // 2.2.3: eco e ganho são por fonte — reaprender os dois (a
+        // atenuação aprendida com AEC não vale para a fonte sem AEC).
+        detectorInterrupcao.trocarFonte();
+        ganhoMic.reiniciar();
         ouvinte.aoEvento("microfone Live: trocando a fonte " + AudioEntrada.nomeFonte(anterior)
                 + " -> " + AudioEntrada.nomeFonte(fonteMicAtual) + " (" + motivo + ")");
         ouvinte.aoProgressoConexao("Ouvi sua voz, mas as palavras não chegaram claras. "

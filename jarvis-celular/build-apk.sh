@@ -15,7 +15,7 @@ $BT/aapt2 compile --dir app/src/main/res -o build-manual/res-compilado/
 $BT/aapt2 link -o build-manual/base.apk -I $AJAR --manifest app/src/main/AndroidManifest.xml \
   -A app/src/main/assets \
   --java build-manual/gen --min-sdk-version 29 --target-sdk-version 34 \
-  --version-code 20 --version-name 2.2.2 build-manual/res-compilado/*.flat
+  --version-code 21 --version-name 2.2.3 build-manual/res-compilado/*.flat
 
 find app/src/main/java build-manual/gen -name '*.java' > build-manual/fontes.txt
 $JAVA_HOME/bin/javac -encoding UTF-8 -source 17 -target 17 \
@@ -40,7 +40,7 @@ $BT/zipalign -f -p 4 build-manual/sem-assinatura.apk build-manual/alinhado.apk
 PASS=$(cat ~/workspace/android-keys/teste-muse-senha.txt)
 $BT/apksigner sign --ks ~/workspace/android-keys/teste-muse.keystore \
   --ks-pass pass:$PASS --ks-key-alias teste-muse --key-pass pass:$PASS \
-  --out build-manual/mix-2.2.2.apk build-manual/alinhado.apk
-$BT/apksigner verify --verbose build-manual/mix-2.2.2.apk | head -5
-ls -lh build-manual/mix-2.2.2.apk
-echo "APK pronto: build-manual/mix-2.2.2.apk"
+  --out build-manual/mix-2.2.3.apk build-manual/alinhado.apk
+$BT/apksigner verify --verbose build-manual/mix-2.2.3.apk | head -5
+ls -lh build-manual/mix-2.2.3.apk
+echo "APK pronto: build-manual/mix-2.2.3.apk"

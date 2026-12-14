@@ -148,6 +148,7 @@ public final class EscutaLocal {
                 if (!AudioEntrada.blocoValido(pcm16)) continue;
                 stats.registrar(pcm16);
                 byte[] comGanho = ganho.aplicar(pcm16);
+                stats.registrarPosGanho(comGanho);
                 double nivel = LiveProtocolo.nivelPcm(comGanho);
                 ouvinte.aoNivel(nivel);
                 if (AudioEntrada.nivelPico(pcm16) >= AudioEntrada.PICO_VOZ_PRESENTE) {
@@ -186,7 +187,7 @@ public final class EscutaLocal {
                     // pode trocar para a fonte de maior nível útil.
                     boolean baixa = stats.vozBaixa();
                     int recomendada = comparadorFontes.registrarTurno(
-                            fonteAtual, stats.nivelVoz(), baixa);
+                            fonteAtual, stats.nivelVozBruto(), baixa);
                     if (baixa && System.currentTimeMillis() - ultimoAvisoVozBaixaMs > 20_000) {
                         ultimoAvisoVozBaixaMs = System.currentTimeMillis();
                         ouvinte.aoEvento("aviso-voz-baixa: Sua voz está chegando baixinha aqui. "

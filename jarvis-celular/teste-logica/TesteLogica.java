@@ -39,6 +39,7 @@ import br.com.rosielson.jarvisvideo.AcompanhamentoTela;
 import br.com.rosielson.jarvisvideo.EsperaPersonagem;
 import br.com.rosielson.jarvisvideo.GestoToque;
 import br.com.rosielson.jarvisvideo.Privacidade;
+import br.com.rosielson.jarvisvideo.IdentificadorApp;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -3143,10 +3144,11 @@ public class TesteLogica {
                             && cs.suspeitando()
                             && cs.disparou(1010, 900, 0.9) == Interrupcao.CorteSuave.Acao.NADA,
                     "corte 2.2.2: disparo abafa a voz (uma vez), não corta");
-            conferir(cs.avaliar(1100, true) == Interrupcao.CorteSuave.Acao.NADA
-                            && cs.avaliar(1310, true) == Interrupcao.CorteSuave.Acao.CORTAR
+            conferir(cs.avaliar(1100, true, true) == Interrupcao.CorteSuave.Acao.NADA
+                            && cs.avaliar(1310, true, true) == Interrupcao.CorteSuave.Acao.NADA
+                            && cs.avaliar(1360, true, true) == Interrupcao.CorteSuave.Acao.CORTAR
                             && !cs.suspeitando(),
-                    "corte 2.2.2: ele continua falando (450 ms desde o início) = corta de vez");
+                    "corte 2.2.3: corta só com fala forte sustentada (450 ms + forte 250 ms)");
             Interrupcao.CorteSuave cs2 = new Interrupcao.CorteSuave();
             cs2.disparou(1000, 860, 0.8);
             conferir(cs2.avaliar(1200, false) == Interrupcao.CorteSuave.Acao.NADA
@@ -3204,6 +3206,169 @@ public class TesteLogica {
             conferir(Math.abs(SaidaVoz.nivelBoca(vozForte) - (8000 / 32768.0 / Math.sqrt(2)) * 3.2) < 0.01
                             && SaidaVoz.nivelBoca(null) == 0,
                     "boca 2.2.2: nível da boca medido antes do ganho (RMS x 3,2)");
+        }
+
+        // ----- 2.2.3: fim do ciclo de interrupções falsas (teste 14/12 06:54) -----
+        {
+            // O eco sustenta "acima do eco" mas nunca fica FORTE com a
+            // voz abafada: restaura no teto da suspeita, nunca corta.
+            Interrupcao.CorteSuave csEco = new Interrupcao.CorteSuave();
+            csEco.disparou(1000, 860, 0.6);
+            boolean cortouEco = false;
+            Interrupcao.CorteSuave.Acao ultimaEco = Interrupcao.CorteSuave.Acao.NADA;
+            for (long tt = 1032; tt <= 2600; tt += 32) {
+                ultimaEco = csEco.avaliar(tt, true, false);
+                if (ultimaEco == Interrupcao.CorteSuave.Acao.CORTAR) cortouEco = true;
+                if (ultimaEco == Interrupcao.CorteSuave.Acao.RESTAURAR) break;
+            }
+            conferir(!cortouEco && ultimaEco == Interrupcao.CorteSuave.Acao.RESTAURAR,
+                    "eco 2.2.3: nível acima sem força nunca corta; restaura no teto da suspeita");
+            // Fala forte que some no meio não confirma: o relógio da força zera.
+            Interrupcao.CorteSuave csForte = new Interrupcao.CorteSuave();
+            csForte.disparou(1000, 860, 0.9);
+            conferir(csForte.avaliar(1100, true, true) == Interrupcao.CorteSuave.Acao.NADA
+                            && csForte.avaliar(1250, true, false) == Interrupcao.CorteSuave.Acao.NADA
+                            && csForte.avaliar(1400, true, true) == Interrupcao.CorteSuave.Acao.NADA
+                            && csForte.avaliar(1660, true, true) == Interrupcao.CorteSuave.Acao.CORTAR,
+                    "eco 2.2.3: força interrompida zera o relógio; forte contínuo corta");
+            // Detector: troca de fonte reaprende o eco (não carrega o piso otimista).
+            Interrupcao.Detector det223 = new Interrupcao.Detector();
+            for (long tt = 1000; tt <= 3000; tt += 32) det223.alimentar(0.02, 0.5, true, tt, 0);
+            double atenuacaoAec = det223.referencia().atenuacao();
+            det223.trocarFonte();
+            conferir(atenuacaoAec < 0.2
+                            && det223.referencia().atenuacao() == Interrupcao.ATENUACAO_INICIAL,
+                    "eco 2.2.3: trocar de fonte reaprende a atenuação do eco");
+            // Forte: voz dele acima do eco da voz abafada; eco fraco não.
+            conferir(det223.forte(0.30, 0.06) && !det223.forte(0.10, 0.06),
+                    "eco 2.2.3: forte separa voz dele do eco da voz abafada");
+            // Silêncio dele por 60 s simulados: eco proporcional nunca dispara
+            // depois de aprendido (o teste do silêncio do roteiro).
+            Interrupcao.Detector detSilencio = new Interrupcao.Detector();
+            boolean disparouSilencio = false;
+            for (long tt = 1000; tt <= 61000; tt += 32) {
+                double saida = 0.5 + 0.2 * Math.sin(tt * 0.01);
+                double micEco = saida * 0.55; // eco forte de fonte sem AEC
+                if (detSilencio.alimentar(micEco, saida, true, tt, 0)) {
+                    // disparo vira suspeita; sem força, restaura e aprende
+                    detSilencio.referencia().aprenderFalsoAlarme(
+                            detSilencio.razaoUltimoDisparo());
+                    disparouSilencio = true;
+                }
+            }
+            boolean disparouTarde = false;
+            for (long tt = 62000; tt <= 70000; tt += 32) {
+                double saida = 0.5 + 0.2 * Math.sin(tt * 0.01);
+                if (detSilencio.alimentar(saida * 0.55, saida, true, tt, 0)) disparouTarde = true;
+            }
+            conferir(!disparouTarde,
+                    "eco 2.2.3: silêncio dele — eco aprendido não dispara mais (60 s)");
+            // Envio durante a suspeita vai atenuado (o servidor não confirma eco).
+            conferir(FiltroEco.fatorEnvio(0.85, 0.5, true, true, true) == FiltroEco.FATOR_ECO
+                            && FiltroEco.fatorEnvio(0.85, 0.5, true, true, false) == 1.0,
+                    "eco 2.2.3: na suspeita o áudio vai atenuado; confirmado, vai cheio");
+            // Fragmentos curtos de eco são eco; respostas dele não são.
+            String falaMix = "Pronto, Rosielson, pode falar que eu tô ouvindo sim.";
+            conferir(FiltroEco.ehEco("pode falar", falaMix, true, 500)
+                            && FiltroEco.ehEco("tô ouvin", falaMix, true, 500)
+                            && !FiltroEco.ehEco("sim", falaMix, true, 500)
+                            && !FiltroEco.ehEco("que horas são", falaMix, true, 500)
+                            && !FiltroEco.ehEco("para, outra coisa", falaMix, true, 500),
+                    "eco 2.2.3: fragmento da própria fala é eco; fala dele não é");
+            // Ganho: teto novo e teto menor com o Mix falando.
+            AudioEntrada.Ganho g223 = new AudioEntrada.Ganho();
+            byte[] blocoBaixo = new byte[1024];
+            for (int i = 0; i < 512; i++) {
+                short v = (short) (Math.sin(i * 0.3) * 650); // pico ~0,02
+                blocoBaixo[2 * i] = (byte) v;
+                blocoBaixo[2 * i + 1] = (byte) (v >> 8);
+            }
+            for (int k = 0; k < 40; k++) g223.aplicar(blocoBaixo);
+            double picoFalando = AudioEntrada.nivelPico(g223.aplicar(blocoBaixo, false));
+            conferir(g223.ganhoAtual() <= AudioEntrada.Ganho.GANHO_MAX
+                            && picoFalando <= 0.02 * AudioEntrada.Ganho.GANHO_MAX_FALANDO + 0.02,
+                    "ganho 2.2.3: teto 24x e, falando, o eco não passa de 20x");
+            g223.reiniciar();
+            conferir(g223.ganhoAtual() == 1.0, "ganho 2.2.3: reiniciar zera o ganho aprendido");
+        }
+
+        // ----- 2.2.3: medidor de voz pós-ganho -----
+        {
+            AudioEntrada.EstatisticasTurno st = new AudioEntrada.EstatisticasTurno();
+            byte[] bruto = new byte[1024];
+            byte[] comGanho = new byte[1024];
+            for (int i = 0; i < 512; i++) {
+                short b = (short) (Math.sin(i * 0.3) * 800);   // pico bruto ~0,024
+                short g = (short) (Math.sin(i * 0.3) * 16000); // pico pós-ganho ~0,49
+                bruto[2 * i] = (byte) b;
+                bruto[2 * i + 1] = (byte) (b >> 8);
+                comGanho[2 * i] = (byte) g;
+                comGanho[2 * i + 1] = (byte) (g >> 8);
+            }
+            for (int k = 0; k < 5; k++) {
+                st.registrar(bruto);
+                st.registrarPosGanho(comGanho);
+            }
+            conferir(st.nivelVoz() > 0.2 && st.nivelVozBruto() == 0 && st.blocosVozPos() == 5,
+                    "medidor 2.2.3: nivelVoz reflete a voz pós-ganho (não marca 0.000)");
+            AudioEntrada.EstatisticasTurno stBaixa = new AudioEntrada.EstatisticasTurno();
+            byte[] fraco = new byte[1024];
+            for (int i = 0; i < 512; i++) {
+                short b = (short) (Math.sin(i * 0.3) * 1600); // pico 0,049, RMS ~0,035
+                fraco[2 * i] = (byte) b;
+                fraco[2 * i + 1] = (byte) (b >> 8);
+            }
+            for (int k = 0; k < 5; k++) stBaixa.registrar(fraco);
+            conferir(stBaixa.vozBaixa() == (stBaixa.nivelVozBruto() < 0.015),
+                    "medidor 2.2.3: vozBaixa continua medindo o nível bruto do aparelho");
+        }
+
+        // ----- 2.2.3: aplicativo pelo pacote, sem adivinhar -----
+        {
+            conferir(IdentificadorApp.nomeAmigavel("com.instagram.android").equals("Instagram")
+                            && IdentificadorApp.nomeAmigavel("com.whatsapp").equals("WhatsApp")
+                            && IdentificadorApp.nomeAmigavel("com.google.android.youtube").equals("YouTube")
+                            && IdentificadorApp.nomeAmigavel("").isEmpty()
+                            && IdentificadorApp.nomeAmigavel(null).isEmpty()
+                            && IdentificadorApp.nomeAmigavel("com.exemplo.meuapp", "Meu App").equals("Meu App"),
+                    "app 2.2.3: pacote vira nome certo; sem pacote, nenhum chute");
+            AcompanhamentoTela.Contexto gemini = AcompanhamentoTela.interpretarContexto(
+                    "SENSIVEL: NAO\nAPP: YouTube\nTELA: vídeos\nELEMENTOS: vídeos em tela cheia",
+                    1000);
+            AcompanhamentoTela.Contexto fundido = IdentificadorApp.mesclar(
+                    gemini, "com.instagram.android", null);
+            conferir(fundido.aplicativo.equals("Instagram")
+                            && fundido.tela.equals("vídeos"),
+                    "app 2.2.3: pacote manda no nome (Instagram não vira YouTube)");
+            AcompanhamentoTela.Contexto semPacote = IdentificadorApp.mesclar(gemini, "", null);
+            conferir(semPacote.aplicativo.isEmpty()
+                            && AcompanhamentoTela.resumoParaModelo(semPacote).contains("NÃO chute"),
+                    "app 2.2.3: sem pacote o modelo é proibido de chutar o aplicativo");
+            conferir(IdentificadorApp.instrucaoComApp("Instagram").contains("APP: Instagram"),
+                    "app 2.2.3: instrução fixa o aplicativo conhecido");
+            AcompanhamentoTela.Contexto vazio = new AcompanhamentoTela.Contexto();
+            AcompanhamentoTela.Contexto sensivel = new AcompanhamentoTela.Contexto();
+            sensivel.sensivel = true;
+            conferir(!AcompanhamentoTela.contextoSubstituivel(vazio)
+                            && AcompanhamentoTela.contextoSubstituivel(fundido)
+                            && AcompanhamentoTela.contextoSubstituivel(sensivel),
+                    "app 2.2.3: contexto vazio não apaga contexto bom; sensível substitui");
+            conferir(AcompanhamentoTela.proximaEsperaCota(0) == 60_000
+                            && AcompanhamentoTela.proximaEsperaCota(60_000) == 120_000
+                            && AcompanhamentoTela.proximaEsperaCota(240_000) == 300_000
+                            && AcompanhamentoTela.proximaEsperaCota(300_000) == 300_000
+                            && !AcompanhamentoTela.podeAnalisarAposCota(1000, 2000)
+                            && AcompanhamentoTela.podeAnalisarAposCota(2000, 2000),
+                    "cota 2.2.3: backoff da análise dobra até 5 min e respeita o prazo");
+        }
+
+        // ----- 2.2.3: flutuante só fora do app (ordem dos estados) -----
+        {
+            conferir(!EstadoBolha.deveMostrarBolha(true, true, true, true)
+                            && EstadoBolha.deveMostrarBolha(true, true, true, false)
+                            && !EstadoBolha.deveMostrarBolha(true, true, false, false)
+                            && !EstadoBolha.deveMostrarBolha(true, false, true, false),
+                    "flutuante 2.2.3: aparece só fora do app, com permissão e modo ligado");
         }
 
         // ----- 2.2.2: foco por turno, colchão e nível que está tocando -----

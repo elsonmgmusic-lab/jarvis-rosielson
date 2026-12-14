@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="br.com.rosielson.jarvisvideo">
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -18,6 +19,12 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Mantém CPU/microfone/sessão vivos em segundo plano com o Mix ligado. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 2.2.3: saber qual aplicativo está em primeiro plano (nome certo
+         no acompanhamento de tela, sem adivinhar pela imagem). É acesso
+         especial: o Rosielson libera uma vez em Configurações → Acesso
+         ao uso; sem liberar, o Mix diz que não sabe o aplicativo. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Apps e ações que o Jarvis pode abrir/compartilhar (visibilidade no Android 11+). -->
     <queries>

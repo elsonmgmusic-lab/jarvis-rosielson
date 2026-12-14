@@ -125,7 +125,19 @@ public final class AudioEntrada {
         // vai, às vezes não". Agora quem acorda o ganho é o PICO do
         // bloco (voz tem pico mesmo com RMS baixo) e o primeiro bloco
         // de voz após silêncio já salta para perto do alvo.
-        public static final double GANHO_MAX = 40.0;
+        // 2.2.3: teto 40 → 24. Com a crista da voz (pico/4) o alvo de
+        // RMS 0,30 se alcança com ~24x no POCO; os 40x só serviam para
+        // amplificar o eco da própria voz até o volume de uma pessoa
+        // (ganho 39,93 no log do teste que se interrompeu em ciclo).
+        public static final double GANHO_MAX = 24.0;
+        /**
+         * Teto do ganho efetivo enquanto o Mix fala (2.2.3): o ganho
+         * congelado continua valendo, mas limitado — eco amplificado
+         * demais vira "fala" para o detector e para o servidor. A voz
+         * dele interrompendo (pico ~0,05) segue audível: 0,05 × 20
+         * encosta no teto de pico.
+         */
+        public static final double GANHO_MAX_FALANDO = 20.0;
         /** Abaixo disto (RMS e pico) é silêncio/ruído: o ganho fica onde está. */
         public static final double PISO_SILENCIO = 0.0012;
         /** Pico mínimo para o bloco contar como voz (acorda o ganho mesmo com RMS baixo). */
@@ -139,6 +151,13 @@ public final class AudioEntrada {
 
         public double ganhoAtual() { return ganhoAtual; }
         public double ultimoNivelBruto() { return ultimoNivelBruto; }
+
+        /** Troca de fonte do microfone: reaprende o ganho do zero. */
+        public void reiniciar() {
+            ganhoAtual = 1.0;
+            ultimoNivelBruto = 0;
+            blocosSilencioSeguidos = 99;
+        }
 
         /** O bloco tem voz? Pico de voz presente ou RMS acima do piso. */
         public static boolean blocoTemVoz(double rms, double pico) {
@@ -196,6 +215,11 @@ public final class AudioEntrada {
             // do bloco além do teto — sobe a voz baixa sem distorcer
             // os picos (normalização leve a cada 100 ms).
             double ganhoEfetivo = ganhoAtual;
+            // 2.2.3: com o Mix falando (adaptar=false), teto menor —
+            // o eco não pode sair amplificado como voz de pessoa.
+            if (!adaptar && ganhoEfetivo > GANHO_MAX_FALANDO) {
+                ganhoEfetivo = GANHO_MAX_FALANDO;
+            }
             if (pico > 0.01 && pico * ganhoEfetivo > TETO_PICO) {
                 ganhoEfetivo = TETO_PICO / pico;
                 if (ganhoEfetivo < GANHO_MIN) ganhoEfetivo = GANHO_MIN;
@@ -243,14 +267,25 @@ public final class AudioEntrada {
 
     /** Estatísticas de nível de um turno de fala, para o diagnóstico. */
     public static final class EstatisticasTurno {
-        /** Pico mínimo para um bloco contar como bloco de voz. */
+        /** Pico mínimo para um bloco contar como bloco de voz (áudio bruto). */
         public static final double PICO_BLOCO_VOZ = 0.04;
+        /** Pico mínimo para bloco de voz no áudio JÁ com ganho (2.2.3). */
+        public static final double PICO_BLOCO_VOZ_POS_GANHO = 0.10;
 
         private double somaRms = 0;
         private int blocos = 0;
         private double pico = 0;
         private double somaRmsVoz = 0;
         private int blocosVoz = 0;
+        // 2.2.3: o nível de voz exibido vem do áudio PÓS-ganho. Antes
+        // tudo era medido no áudio bruto com limiar absoluto de pico
+        // 0,04 — a voz dele no POCO tem pico bruto de 0,016–0,030, ou
+        // seja, nenhum bloco contava como voz e o log marcava
+        // nivelVoz=0.000 em turnos com transcrição presente. O bruto
+        // continua guardado para o comparador de fontes e o aviso de
+        // voz baixa (nível real do microfone do aparelho).
+        private double somaRmsVozPos = 0;
+        private int blocosVozPos = 0;
 
         public void registrar(byte[] pcm) {
             if (!blocoValido(pcm)) return;
@@ -265,20 +300,40 @@ public final class AudioEntrada {
             }
         }
 
+        /** Registra o mesmo bloco depois do ganho adaptativo (2.2.3). */
+        public void registrarPosGanho(byte[] pcm) {
+            if (!blocoValido(pcm)) return;
+            double p = nivelPico(pcm);
+            if (p >= PICO_BLOCO_VOZ_POS_GANHO) {
+                somaRmsVozPos += nivelRms(pcm);
+                blocosVozPos++;
+            }
+        }
+
         public double nivelMedio() { return blocos == 0 ? 0 : somaRms / blocos; }
-        /** RMS médio só dos blocos com voz (sem diluir nos silêncios). */
-        public double nivelVoz() { return blocosVoz == 0 ? 0 : somaRmsVoz / blocosVoz; }
+        /**
+         * RMS médio dos blocos com voz no áudio que o servidor ouve
+         * (pós-ganho); sem bloco pós-ganho, cai para o bruto.
+         */
+        public double nivelVoz() {
+            if (blocosVozPos > 0) return somaRmsVozPos / blocosVozPos;
+            return blocosVoz == 0 ? 0 : somaRmsVoz / blocosVoz;
+        }
+        /** RMS médio de voz no áudio bruto (comparador de fontes). */
+        public double nivelVozBruto() { return blocosVoz == 0 ? 0 : somaRmsVoz / blocosVoz; }
         public double pico() { return pico; }
         public int blocos() { return blocos; }
         public int blocosVoz() { return blocosVoz; }
+        public int blocosVozPos() { return blocosVozPos; }
 
         /**
          * A voz chegou baixa demais neste turno? (nível de voz baixo com
          * picos fracos — no POCO dele: nivelMedio 0.002–0.004, pico
-         * 0.05–0.14, transcrições falhadas.)
+         * 0.05–0.14, transcrições falhadas.) Mede no áudio BRUTO: é o
+         * nível real do microfone, sem o ganho maquiar.
          */
         public boolean vozBaixa() {
-            return blocosVoz >= 3 && nivelVoz() < 0.015 && pico < 0.20;
+            return blocosVoz >= 3 && nivelVozBruto() < 0.015 && pico < 0.20;
         }
 
         public void reiniciar() {
@@ -287,6 +342,8 @@ public final class AudioEntrada {
             pico = 0;
             somaRmsVoz = 0;
             blocosVoz = 0;
+            somaRmsVozPos = 0;
+            blocosVozPos = 0;
         }
 
         public String resumo() {

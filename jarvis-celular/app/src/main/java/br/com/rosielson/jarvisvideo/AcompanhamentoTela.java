@@ -241,11 +241,47 @@ public final class AcompanhamentoTela {
                     + "sim do Rosielson.";
         }
         StringBuilder sb = new StringBuilder("[contexto de tela] ");
-        if (!c.aplicativo.isEmpty()) sb.append("Ele está no aplicativo ").append(c.aplicativo).append(". ");
+        if (!c.aplicativo.isEmpty()) {
+            sb.append("Ele está no aplicativo ").append(c.aplicativo).append(". ");
+        } else {
+            // 2.2.3: sem pacote identificado, o modelo NÃO chuta o
+            // aplicativo pela imagem (foi assim que Instagram virou
+            // "YouTube" no teste real).
+            sb.append("Não sei qual aplicativo é este; NÃO chute o nome do "
+                    + "aplicativo — descreva só o que está visível ou pergunte. ");
+        }
         if (!c.tela.isEmpty()) sb.append("Tela atual: ").append(c.tela).append(". ");
         if (!c.elementos.isEmpty()) sb.append("Elementos visíveis: ").append(c.elementos).append(". ");
         sb.append("Use isto para responder sobre a tela atual sem pedir foto de novo.");
         return sb.toString();
+    }
+
+    /**
+     * Um contexto novo pode substituir o atual? Contexto vazio (o
+     * Gemini respondeu fora do formato ou a análise falhou) NUNCA
+     * apaga um contexto bom — era o "app= tela=" do log sobrescrevendo
+     * o que o Mix já sabia. Sensível sempre substitui (pausa a análise).
+     */
+    public static boolean contextoSubstituivel(Contexto novo) {
+        return novo != null && (novo.sensivel || !novo.vazio());
+    }
+
+    // ---------- cota da análise de tela (2.2.3) ----------
+
+    /** Primeira espera após um 429 na análise de tela. */
+    public static final long ESPERA_COTA_INICIAL_MS = 60_000;
+    /** Teto da espera entre tentativas após 429 seguidos. */
+    public static final long ESPERA_COTA_MAX_MS = 300_000;
+
+    /** Próxima espera após mais um 429: dobra até o teto. */
+    public static long proximaEsperaCota(long esperaAtualMs) {
+        if (esperaAtualMs <= 0) return ESPERA_COTA_INICIAL_MS;
+        return Math.min(esperaAtualMs * 2, ESPERA_COTA_MAX_MS);
+    }
+
+    /** A análise de tela pode tentar de novo agora (fora do backoff de cota)? */
+    public static boolean podeAnalisarAposCota(long agoraMs, long proximaPermitidaMs) {
+        return agoraMs >= proximaPermitidaMs;
     }
 
     // ---------- falas do acompanhamento ----------

@@ -73,6 +73,23 @@ public final class FiltroEco {
      */
     public static double fatorEnvio(double nivelMic, double ecoEsperado,
                                     boolean falando, boolean usuarioFalando) {
+        return fatorEnvio(nivelMic, ecoEsperado, falando, usuarioFalando, false);
+    }
+
+    /**
+     * Idem, durante a suspeita do CorteSuave (2.2.3): enquanto a
+     * interrupção não se confirma, o bloco vai ATENUADO mesmo com o
+     * detector vendo nível acima do eco. Antes ia cheio — o servidor
+     * ouvia o eco como fala de verdade, confirmava a interrupção e o
+     * modelo respondia ao fragmento de eco em ciclo. A voz dele de
+     * verdade continua audível atenuada (o corte local em ~450 ms é
+     * quem para o Mix; o servidor confirma depois, já com áudio cheio
+     * após o corte).
+     */
+    public static double fatorEnvio(double nivelMic, double ecoEsperado,
+                                    boolean falando, boolean usuarioFalando,
+                                    boolean suspeitando) {
+        if (suspeitando) return FATOR_ECO;
         if (!falando || usuarioFalando) return 1.0;
         double limiar = Math.max(Interrupcao.LIMIAR_MINIMO,
                 ecoEsperado * Interrupcao.MARGEM_ECO + Interrupcao.FOLGA_ECO);
@@ -109,7 +126,9 @@ public final class FiltroEco {
     /**
      * Sobreposição da entrada sobre a saída recente: fração das palavras
      * da entrada que aparecem no que o Mix falou. Entrada vazia ou
-     * saída vazia → 0 (sem evidência de eco).
+     * saída vazia → 0 (sem evidência de eco). Palavra cortada pelo eco
+     * conta como comum quando uma é prefixo da outra (mín. 4 letras):
+     * o eco volta picotado ("ouvin..." de "ouvindo").
      */
     public static double sobreposicao(String entrada, String saidaRecente) {
         Set<String> pe = palavras(entrada);
@@ -117,20 +136,50 @@ public final class FiltroEco {
         Set<String> ps = palavras(saidaRecente);
         if (ps.isEmpty()) return 0;
         int comuns = 0;
-        for (String p : pe) if (ps.contains(p)) comuns++;
+        for (String p : pe) if (contemPalavra(ps, p)) comuns++;
         return (double) comuns / pe.size();
+    }
+
+    private static boolean contemPalavra(Set<String> conjunto, String palavra) {
+        if (conjunto.contains(palavra)) return true;
+        if (palavra.length() < 4) return false;
+        for (String outra : conjunto) {
+            if (outra.length() >= 4
+                    && (outra.startsWith(palavra) || palavra.startsWith(outra))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
      * A transcrição de entrada é eco do que o Mix acabou de falar?
      * Exige sobreposição alta E proximidade no tempo (durante a fala ou
      * logo depois — o eco não volta minutos depois).
+     *
+     * 2.2.3: fragmento CURTO cujas palavras significativas estão TODAS
+     * na fala recente do Mix também é eco, mesmo abaixo do limiar
+     * geral — no teste real os fragmentos eram "[2 palavras, 8
+     * caracteres]" repetidos, e a sobreposição parcial (palavra
+     * picotada, palavra curta filtrada) deixava passar. Fragmento de
+     * uma palavra só de 3 letras ("sim") não conta: é resposta dele.
      */
     public static boolean ehEco(String entrada, String saidaRecente,
                                 boolean falando, long msDesdeFimFala) {
         if (entrada == null || entrada.trim().isEmpty()) return false;
         if (!falando && msDesdeFimFala > 4000) return false;
-        return sobreposicao(entrada, saidaRecente) >= SOBREPOSICAO_ECO;
+        // Resposta curta de uma palavra ("sim", "não", "é") é dele,
+        // mesmo se a palavra apareceu na fala do Mix.
+        if (palavras(entrada).size() <= 1 && entrada.trim().length() < 5) return false;
+        if (sobreposicao(entrada, saidaRecente) >= SOBREPOSICAO_ECO) return true;
+        Set<String> pe = palavras(entrada);
+        if (pe.isEmpty() || pe.size() > 3) return false;
+        Set<String> ps = palavras(saidaRecente);
+        if (ps.isEmpty()) return false;
+        for (String p : pe) {
+            if (!contemPalavra(ps, p)) return false;
+        }
+        return entrada.trim().length() >= 5;
     }
 
     /** Contador de ecos seguidos: decide reduzir volume e sugerir fone. */

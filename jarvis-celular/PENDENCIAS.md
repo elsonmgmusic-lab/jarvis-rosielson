@@ -7,15 +7,79 @@
 
 ## A fazer
 
-### 1. Testar a 2.2.2 no POCO — correção feita, falta o teste
+### 1. Testar a 2.2.3 no POCO — correção feita, falta o teste
+A **2.2.2 foi testada no POCO em 14/12/2026** (log 06:54:56–06:56:21 +
+relato do Rosielson às 06:58). Vereditos corrigidos: **pausa só com
+comando passou** (recusa às 06:55:44) e **compartilhamento uma vez só
+passou**; **interrupção falhou** (interrupções falsas em ciclo, ele sem
+falar), **identificação do aplicativo falhou** (Instagram chamado de
+YouTube) e **flutuante por voz falhou** (app fechou, personagem não
+apareceu); **boca e apontar seguem sem teste**. Decisão do Rosielson
+às 07:00: **a Mix corrige diretamente**; Claude Code só se a 2.2.3 não
+passar no teste dele. A **2.2.3** (versionCode 21) corrige os itens
+reabertos — detalhe no `CHANGELOG.md` — e passa nos 853 testes de
+lógica. **Não criar a release v2.2.2.** A release v2.2.3 é manual, só
+depois do teste aprovado.
+
+Roteiro do teste 2.2.3 (nesta ordem): **(0) silêncio** — resposta
+longa com ele calado por 60 s, zero interrupções falsas; **(1)**
+interromper de verdade 5/5; **(2)** pausa só com "Mix, pausa"; **(3)**
+flutuante por voz 5/5 com personagem visível; **(4)** acompanhamento
+Instagram → WhatsApp → YouTube nomeando certo sem novo
+compartilhamento, Stories vendo o topo; **(5)** apontar topo e meio;
+**(6)** boca falando; **(7)** se falhar, copiar o registro de erros +
+print. Antes do teste: liberar o **acesso ao uso** uma vez
+(Configurações do Mix → "Permitir saber o aplicativo aberto").
+
+- [ ] **Silêncio 60 s:** zero interrupções falsas com ele calado.
+- [ ] **Interrupção real 5/5:** ele fala por cima e o Mix para rápido
+  nas 5 vezes.
+- [ ] **Aplicativo certo:** Instagram, WhatsApp e YouTube nomeados
+  pelo pacote, sem compartilhar de novo; Stories vendo o topo.
+- [ ] **Flutuante por voz 5/5:** personagem visível em ~2 s nas 5
+  vezes.
+- [ ] **Boca:** efeito certo de fala (formas naturais no ritmo da voz),
+  sem ficar feia/mancha, na tela principal, no mini do topo e no
+  flutuante, alinhada em todas as poses. *(não mexida na 2.2.3)*
+- [ ] **Apontar:** personagem anda até o ponto, marcador visível no
+  lugar certo enquanto fala aquela parte, passos em ordem e retorno
+  ao lugar original — sem sumir nem ficar sem efeito. *(não mexido na
+  2.2.3)*
+- [ ] **Áudio no flutuante:** conversa contínua sem breve mute/
+  travamento ao trocar de aplicativo.
+- [ ] **Flutuante responde sempre:** sobre WhatsApp/Instagram, 10
+  perguntas seguidas respondidas sem tocar no personagem, sem precisar
+  entrar/sair para “acordar”, com latência registrada de ~2 s ou menos
+  após o fim da fala.
+- [ ] **Regressão (fumaça rápida):** saudação única; voz audível; sem
+  eco; transcrição em português; pausa só explícita; flutuante aplica
+  de verdade; volume sem estouro; personagem aparece uma vez só;
+  textos Mix; sem “CONECTANDO...” preso; entende as palavras; sem
+  falso “sem internet”; responde após transcrever; interrupção
+  consistente; captura de tela inteira; cota 429 com aviso claro.
+- [ ] Latência real no flutuante (meta ~2 s após terminar de falar) —
+  conferir `fimFala->primeiroAudio` no diagnóstico.
+- [ ] Áudio no Instagram com vídeo: volume normal, sem efeito de
+  ligação; duck/rampa ao falar por cima.
+- [ ] Espera natural: gestos espaçados, agachar raro, retorno imediato
+  ao chamar “Mix”; nada de gestos durante conversa/apontamento.
+- [ ] Colar as **3 chaves do Assistência UNI** no Mix (no computador):
+  hoje só 1 chave salva — a cota 429 da análise de tela some com as 3.
+- [ ] Confirmar os nomes válidos dos modelos Live
+  (`gemini-4-live`/`gemini-3.8-live` seguem não confirmados).
+- [ ] Publicar a **release v2.2.3** no GitHub (manual, 1 minuto) —
+  só depois do teste aprovado; sem release, a atualização automática
+  não enxerga a 2.2.3.
+
+### 1b. (Histórico) Rodada 2.2.2 — encerrada pelo teste de 14/12
 Decisão do Rosielson em 14/12/2026: **quem corrige nesta rodada é o
 Claude Code**; a Mix apenas preparou o roteiro
 (`REVISAO-CLAUDE-CODE.md`). As duas etapas foram feitas no mesmo dia:
 **Etapa 1** (análise, `RESUMO-ETAPA1-CLAUDE-CODE.md`) e **Etapa 2**
 (correções da versão **2.2.2**, versionCode 20, detalhe no
-`CHANGELOG.md`). A 2.2.2 compila e passa nos 835 testes de lógica, mas
-**nenhum item abaixo foi testado no aparelho ainda** — o resultado
-entra aqui depois do teste no POCO M8 5G.
+`CHANGELOG.md`). A 2.2.2 compila e passa nos 835 testes de lógica. O
+teste no aparelho aconteceu em 14/12/2026 — vereditos no item 1
+acima; os itens abaixo ficaram como registro da rodada.
 
 - [ ] **Boca:** efeito certo de fala (formas naturais no ritmo da voz),
   sem ficar feia/mancha, na tela principal, no mini do topo e no

@@ -40,7 +40,13 @@ public final class Interrupcao {
     public static final double FOLGA_ECO = 0.04;
     /** Atenuação inicial do eco (antes de aprender no aparelho). */
     public static final double ATENUACAO_INICIAL = 0.35;
-    public static final double ATENUACAO_MIN = 0.03;
+    // 2.2.3: o piso era 0.03 — com o AEC da fonte VOICE_COMMUNICATION o
+    // estimador aprendia "quase não há eco" e, ao trocar para
+    // VOICE_RECOGNITION (eco bem mais forte), o limiar ficava baixo
+    // demais e o eco da própria voz disparava interrupção em ciclo
+    // (teste real 14/12 06:54). Piso mais alto + reaprender a cada
+    // troca de fonte (ver reiniciarParaNovaFonte).
+    public static final double ATENUACAO_MIN = 0.10;
     public static final double ATENUACAO_MAX = 0.85;
     /** Meta de latência da interrupção local (ele fala → Mix para). */
     public static final long META_LATENCIA_MS = 300;
@@ -85,9 +91,22 @@ public final class Interrupcao {
             if (nivelSaida < 0.15 || nivelMic < 0) return;
             double razao = nivelMic / nivelSaida;
             if (razao > ATENUACAO_MAX) razao = ATENUACAO_MAX;
-            atenuacao += (razao - atenuacao) * 0.12;
+            atenuacao += (razao - atenuacao) * 0.20;
             if (atenuacao < ATENUACAO_MIN) atenuacao = ATENUACAO_MIN;
             if (atenuacao > ATENUACAO_MAX) atenuacao = ATENUACAO_MAX;
+        }
+
+        /**
+         * Troca de fonte do microfone (2.2.3): cada fonte tem um eco
+         * diferente (VOICE_COMMUNICATION tem o AEC casado com a voz;
+         * VOICE_RECOGNITION devolve bem mais eco). A atenuação aprendida
+         * numa fonte NÃO vale para a outra — volta ao valor inicial e
+         * reaprende em poucos blocos, em vez de carregar um 0.10
+         * otimista que deixa o eco disparar interrupção falsa.
+         */
+        public void reiniciarParaNovaFonte() {
+            atenuacao = ATENUACAO_INICIAL;
+            ecoReferencia = 0;
         }
 
         /**
@@ -201,6 +220,31 @@ public final class Interrupcao {
         public boolean alimentar(double nivelMic, double nivelSaida, boolean falando, long agoraMs) {
             return alimentar(nivelMic, nivelSaida, falando, agoraMs, -1);
         }
+
+        /**
+         * Troca de fonte do microfone (2.2.3): zera o episódio e manda
+         * o estimador reaprender o eco da fonte nova.
+         */
+        public void trocarFonte() {
+            referencia.reiniciarParaNovaFonte();
+            acimaDesdeMs = -1;
+            usuarioFalando = false;
+            razaoEpisodio = 0;
+        }
+
+        /**
+         * Fala FORTE acima do eco (2.2.3): margem maior que a do
+         * disparo. Durante a suspeita do CorteSuave a voz do Mix está
+         * abafada — o eco dela cai junto (a referência usa a saída
+         * abafada), mas a voz dele de verdade NÃO cai. Só fala forte
+         * sustentada confirma o corte; eco sustentando o nível
+         * "acima" por pouco (a cauda do eco pré-abafamento) não corta.
+         */
+        public boolean forte(double nivelMic, double nivelSaida) {
+            double limiarForte = Math.max(LIMIAR_MINIMO,
+                    referencia.ecoEsperado(nivelSaida) * MARGEM_ECO * 1.35 + FOLGA_ECO);
+            return nivelMic > limiarForte;
+        }
     }
 
     /**
@@ -225,6 +269,15 @@ public final class Interrupcao {
         public static final long CONFIRMAR_LOCAL_MS = 450;
         /** Sem confirmação até aqui (e ele calado): falso alarme. */
         public static final long PRAZO_SUSPEITA_MS = 900;
+        /**
+         * 2.2.3: teto da suspeita mesmo com nível "acima do eco" — no
+         * teste real o eco sustentava o nível acima do limiar e o
+         * corte confirmava sozinho em ciclo. Sem fala FORTE (acima do
+         * eco da voz já abafada) até aqui, é eco: restaura.
+         */
+        public static final long PRAZO_MAX_SUSPEITA_MS = 1400;
+        /** Fala forte contínua mínima para confirmar o corte local. */
+        public static final long FORTE_SUSTENTADO_MS = 250;
         /** Volume da voz do Mix enquanto a interrupção não se confirma. */
         public static final float VOLUME_ABAFADO = 0.12f;
 
@@ -232,6 +285,7 @@ public final class Interrupcao {
 
         private long suspeitaDesdeMs = -1;
         private long falaDesdeMs = -1;
+        private long forteDesdeMs = -1;
         private double razao = 0;
 
         public boolean suspeitando() { return suspeitaDesdeMs >= 0; }
@@ -247,31 +301,57 @@ public final class Interrupcao {
             if (suspeitando()) return Acao.NADA;
             suspeitaDesdeMs = agoraMs;
             this.falaDesdeMs = falaDesdeMs > 0 ? falaDesdeMs : agoraMs;
+            forteDesdeMs = -1;
             razao = razaoDisparo;
             return Acao.ABAFAR;
         }
 
-        /** A cada bloco do microfone durante a suspeita. */
-        public Acao avaliar(long agoraMs, boolean usuarioFalandoAgora) {
+        /**
+         * A cada bloco do microfone durante a suspeita.
+         *
+         * @param forte fala bem acima do eco da voz JÁ ABAFADA (ver
+         *              Detector.forte): a voz dele não cai quando o Mix
+         *              abafa; o eco cai junto. Só fala forte sustentada
+         *              confirma o corte — era o elo que faltava: o eco
+         *              sustentava "usuarioFalando" e o corte confirmava
+         *              sozinho em ciclo (teste 14/12 06:54).
+         */
+        public Acao avaliar(long agoraMs, boolean usuarioFalandoAgora, boolean forte) {
             if (!suspeitando()) return Acao.NADA;
-            if (usuarioFalandoAgora) {
-                if (agoraMs - falaDesdeMs >= CONFIRMAR_LOCAL_MS) {
+            if (forte) {
+                if (forteDesdeMs < 0) forteDesdeMs = agoraMs;
+                if (agoraMs - falaDesdeMs >= CONFIRMAR_LOCAL_MS
+                        && agoraMs - forteDesdeMs >= FORTE_SUSTENTADO_MS) {
                     encerrar();
                     return Acao.CORTAR;
                 }
                 return Acao.NADA;
             }
-            if (agoraMs - suspeitaDesdeMs >= PRAZO_SUSPEITA_MS) {
+            forteDesdeMs = -1;
+            if (!usuarioFalandoAgora
+                    && agoraMs - suspeitaDesdeMs >= PRAZO_SUSPEITA_MS) {
+                encerrar();
+                return Acao.RESTAURAR;
+            }
+            if (agoraMs - suspeitaDesdeMs >= PRAZO_MAX_SUSPEITA_MS) {
+                // Nível acima do eco sem nunca ficar forte: cauda de
+                // eco, não é ele. Restaura e o estimador aprende.
                 encerrar();
                 return Acao.RESTAURAR;
             }
             return Acao.NADA;
         }
 
+        /** Compatibilidade: forte = falando por cima. */
+        public Acao avaliar(long agoraMs, boolean usuarioFalandoAgora) {
+            return avaliar(agoraMs, usuarioFalandoAgora, usuarioFalandoAgora);
+        }
+
         /** O servidor confirmou a interrupção (ou o turno acabou): sai da suspeita. */
         public void encerrar() {
             suspeitaDesdeMs = -1;
             falaDesdeMs = -1;
+            forteDesdeMs = -1;
         }
     }
 

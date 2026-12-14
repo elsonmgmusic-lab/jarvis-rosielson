@@ -21,8 +21,14 @@ de ativação é "Mix"; "Jarvis" continua aceito como apelido.
 
 **Versão atual publicada: 2.2.1** (versionCode 19). A **2.2.2**
 (versionCode 20), com as correções do Claude Code a partir do teste da
-2.2.1, está pronta no código (835 testes de lógica OK), mas ainda não
-foi publicada nem testada no aparelho.
+2.2.1, foi testada no POCO em 14/12/2026 (log 06:54:56–06:56:21 +
+relato do Rosielson): pausa só com comando e compartilhamento uma vez
+só passaram; interrupção (falsas em ciclo), identificação do
+aplicativo (Instagram chamado de YouTube) e flutuante por voz
+falharam; boca e apontar sem teste. A **2.2.3** (versionCode 21),
+correção da Mix a partir desse teste (853 testes de lógica OK), está
+pronta no código e aguarda o teste no aparelho. **Não criar a release
+v2.2.2**; a v2.2.3 é manual, só após o teste aprovado.
 Android 10+ (minSdk 29), só arm64-v8a (aparelho de teste: POCO M8 5G).
 
 **Relação com o projeto do PC:** são dois projetos irmãos neste repositório.
@@ -35,7 +41,7 @@ que vale para os dois deve ser espelhada nos dois mapas.
 **Documentos irmãos desta pasta:**
 
 - `PENDENCIAS.md` — o que falta fazer/testar no celular.
-- `CHANGELOG.md` — histórico de versões 1.0.0 → 2.2.2.
+- `CHANGELOG.md` — histórico de versões 1.0.0 → 2.2.3.
 - `README.md` — o que o aplicativo faz e como compilar.
 - `LIBS-E-RECURSOS.md` — bibliotecas e binários fora do snapshot de texto.
 - `REVISAO-CLAUDE-CODE.md` — roteiro em duas etapas para o Claude Code: Etapa 1 só análise e resumo; Etapa 2 correções somente após aprovação do Rosielson.
@@ -43,11 +49,55 @@ que vale para os dois deve ser espelhada nos dois mapas.
 
 ## Revisão em andamento
 
-**Decisão do Rosielson (14/12/2026): quem corrige nesta rodada é o
-Claude Code.** A Mix apenas preparou o roteiro e não fará as correções
-desta rodada. O roteiro completo está em
-[`REVISAO-CLAUDE-CODE.md`](REVISAO-CLAUDE-CODE.md) — leia esse arquivo
-antes de qualquer trabalho de correção.
+**Decisão do Rosielson (14/12/2026, 07:00): a Mix corrige
+diretamente; o Claude Code só entra se a 2.2.3 não passar no teste
+dele.** A rodada anterior (Claude Code corrigindo a 2.2.2) está
+encerrada pelo teste no aparelho — o histórico dela fica abaixo como
+registro. O roteiro daquela rodada está em
+[`REVISAO-CLAUDE-CODE.md`](REVISAO-CLAUDE-CODE.md).
+
+**Correções da 2.2.3 (Mix, 14/12/2026) — mapa rápido para quem mexer
+depois:**
+
+- **Interrupção/eco** (`Interrupcao`, `FiltroEco`, `AudioEntrada`,
+  `SessaoLive`): confirmar interrupção exige fala *forte* sustentada
+  (`Detector.forte`: acima do eco esperado da voz já abafada, com
+  margem) por 250 ms; suspeita tem teto de 1,4 s sem força →
+  restaura. Durante a suspeita o envio ao servidor vai atenuado
+  (`FiltroEco.fatorEnvio(..., suspeitando)`), senão o servidor
+  "confirma" o eco. `ehEco` compara com a fala recente acumulada
+  (últimos ~800 caracteres, atravessa turnos) e pega fragmentos
+  curtos/picotados (prefixo); eco confirmado ensina o detector
+  (`aprenderFalsoAlarme`). Atenuação do eco com piso 0,10; trocar a
+  fonte do microfone reaprende (`Detector.trocarFonte`). Ganho do
+  microfone: teto 24x, 20x enquanto o Mix fala.
+- **Aplicativo pelo pacote** (`IdentificadorApp`, novo;
+  `AcompanhamentoTela`, `MainActivity`): o nome do aplicativo vem do
+  pacote em primeiro plano via `UsageStatsManager` (permissão
+  `PACKAGE_USAGE_STATS`, acesso especial liberado uma vez no botão
+  "Permitir saber o aplicativo aberto"). Com pacote, a instrução de
+  análise fixa o APP e o Gemini só descreve a tela; sem pacote, o
+  resumo proíbe chutar. Contexto vazio não substitui contexto bom
+  (`contextoSubstituivel`). **Regra: nunca voltar a identificar o
+  aplicativo pela imagem.**
+- **Flutuante por voz** (`MainActivity`): `ajustar_configuracao` da
+  Live roda em `runOnUiThread`; `sairParaModoFlutuante` se relança na
+  thread da tela; cancelar a animação do pulo conclui a saída mesmo
+  assim; `aguardarFlutuanteVisivel` espera 5 s e religa o serviço se
+  cair. **Regra: nada de animação/View fora da thread da tela.**
+- **Cota 429** (`AcompanhamentoTela.proximaEsperaCota`): backoff
+  1 min → 5 min na análise de tela + aviso falado uma vez por
+  episódio.
+- **Fonte do microfone** (`SessaoLive.definirFonteInicial` +
+  `OuvinteFonteBoa`, preferência `fonte_mic_live`): começa na fonte
+  que transcreveu bem da última vez.
+- **Medidor** (`AudioEntrada.EstatisticasTurno`): `nivelVoz()` é
+  pós-ganho; `nivelVozBruto()`/`vozBaixa()` seguem brutos para o
+  comparador de fontes.
+- **Não mexidos na 2.2.3** (sem teste no aparelho): desenho da boca e
+  apontar.
+
+**Histórico da rodada 2.2.2 (Claude Code):**
 
 - **Etapa 1 — só análise:** o Claude Code analisa o código e devolve um
   resumo priorizado. Nesta etapa, não altera código, não cria commit,

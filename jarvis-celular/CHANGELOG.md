@@ -7,6 +7,59 @@ aqui, em linguagem simples. O formato segue o
 são de 13/12/2026, construídas a partir dos testes reais do Rosielson no
 POCO M8 5G — cada versão corrige o que o teste anterior mostrou.
 
+## [2.2.3] — 2026-12-14
+
+Correção feita pela Mix a partir do teste real da 2.2.2 no POCO
+(14/12/2026, log 06:54:56–06:56:21 + relato do Rosielson às 06:58).
+Compila e passa nos 853 testes de lógica (835 anteriores + 18 novos).
+**Ainda não foi testada no POCO M8 5G.** Escopo congelado: só os itens
+que o teste reabriu; boca e apontar não foram mexidos (seguem sem
+teste no aparelho).
+
+### O que o teste da 2.2.2 mostrou (vereditos corrigidos)
+- **Pausa só com comando: passou** no aparelho (recusa registrada às
+  06:55:44) e o **compartilhamento foi pedido uma vez só: passou**.
+- **Interrupção: falhou** — ele não falou nada e o Mix se interrompeu
+  sozinho em ciclo, respondendo ao eco da própria voz.
+- **Aplicativo: falhou** — ele abriu o Instagram e o Mix disse YouTube.
+- **Flutuante por voz: falhou** — o app fechou e o personagem não
+  apareceu; sair manualmente funcionou.
+- **Boca e apontar: sem teste** no aparelho.
+
+### Corrigido
+- **Eco da própria voz não interrompe mais:** a confirmação local agora
+  exige fala *forte* sustentada por 250 ms acima do eco esperado com a
+  voz já abafada (antes bastava o nível ficar acima do eco por 450 ms,
+  e o eco abafado se sustentava). Durante a suspeita, o áudio enviado
+  ao servidor vai atenuado (30%), para o servidor não "confirmar" o
+  eco como fala dele. Fragmentos curtos e picotados da própria fala
+  são reconhecidos como eco comparando com os últimos ~800 caracteres
+  ditos (atravessa a virada de turno), e cada eco confirmado ensina o
+  detector. O ganho do microfone tem teto novo (24x; 20x enquanto o
+  Mix fala) e a atenuação do eco não desce mais ao piso otimista de
+  0,03. Trocar a fonte do microfone reaprende o eco do zero.
+- **Aplicativo certo sem adivinhar:** o Mix agora sabe o aplicativo em
+  primeiro plano pelo pacote do sistema (acesso ao uso, liberado uma
+  vez nas Configurações do Mix). Com o pacote conhecido, o nome vem do
+  sistema e a análise de imagem só descreve a tela. Sem pacote, o
+  modelo é proibido de chutar o nome. Contexto vazio não apaga mais
+  um contexto bom.
+- **Flutuante por comando de voz:** o comando da Live agora é aplicado
+  na thread da tela. Antes, a animação do pulo rodava numa thread sem
+  Looper, quebrava, e a saída para o flutuante nunca acontecia (o app
+  fechava sem personagem). A saída também não depende mais da
+  animação: cancelar o pulo não cancela a saída, e a espera pelo
+  personagem subiu para 5 s, religando o serviço se ele cair.
+- **Cota 429 na análise de tela:** após um 429, a análise espera de
+  forma progressiva (1 min dobrando até 5 min) em vez de tentar a
+  cada mudança de quadro, e avisa uma vez falando ("a cota da chave
+  acabou") em vez de só registrar a exceção.
+- **Fonte do microfone lembrada:** a sessão começa na fonte que
+  transcreveu bem da última vez (no teste, VOICE_RECOGNITION) e guarda
+  a nova quando ela transcreve de verdade.
+- **Medidor de voz honesto:** o nível do turno é medido também depois
+  do ganho; turno com transcrição não marca mais `nivelVoz=0.000`.
+
 ## [2.2.2] — 2026-12-14
 
 Correção feita pelo Claude Code a partir do teste real da 2.2.1 (Etapa 2
