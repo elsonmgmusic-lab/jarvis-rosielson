@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="br.com.rosielson.jarvisvideo">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Ler o estado da rede (Wi-Fi/dados móveis) para o diagnóstico de conexão. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Bolinha flutuante (2.1.4): serviço em primeiro plano com microfone
+         e janela sobre outros aplicativos. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Apps e ações que o Jarvis pode abrir/compartilhar (visibilidade no Android 11+). -->
+    <queries>
+        <package android:name="com.instagram.android" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.lemon.lvoverseas" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.github.android" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="Mix"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/TemaJarvis"
+        android:extractNativeLibs="true"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Recebe texto compartilhado (ex.: resposta da Muse) para o Jarvis falar/ler. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Captura de um quadro da tela sob pedido explícito (MediaProjection). -->
+        <service
+            android:name=".ServicoCaptura"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- Bolinha flutuante: mantém microfone e sessão vivos fora da tela. -->
+        <service
+            android:name=".ServicoBolha"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Disparo dos lembretes agendados. -->
+        <receiver
+            android:name=".LembreteReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="br.com.rosielson.jarvisvideo.LEMBRETE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Entrega o APK baixado ao instalador na auto-atualização. -->
+        <provider
+            android:name=".ProvedorArquivos"
+            android:authorities="br.com.rosielson.jarvisvideo.arquivos"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

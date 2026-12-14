@@ -1,0 +1,1013 @@
+package br.com.rosielson.jarvisvideo;
+
+import android.animation.ValueAnimator;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+
+/**
+ * Serviço em primeiro plano da bolinha flutuante (2.1.4).
+ *
+ * Mantém o processo (e com ele o microfone e a sessão Live da
+ * MainActivity) vivo quando ele sai do aplicativo — sem isto o Android
+ * restringe rede e microfone em segundo plano, a sessão cai (o erro de
+ * DNS ao sair da tela) e a voz despenca para a do celular.
+ *
+ * A bolinha é a esfera dourada em miniatura, arrastável, com os mesmos
+ * estados da esfera grande. Toque abre o Mix; toque longo pausa ou
+ * retoma a conversa. Desligar o Mix para o serviço: a bolinha some
+ * e o microfone fecha.
+ *
+ * Vigia da bolinha (2.1.7): enquanto o modo flutuante estiver ativo e
+ * o Mix ligado, uma verificação periódica garante que a janela
+ * existe, está anexada, visível, com layout e dentro da tela — se o
+ * sistema remover a janela (permissão revogada, troca de tela) ou ela
+ * ficar fora da tela (rotação), a vigia remonta/reposiciona. A
+ * confirmação "estou no modo flutuante" só sai com
+ * EstadoBolha.janelaVisivel() true. Na 2.1.6 a bolinha sumia porque:
+ * (1) com o serviço já rodando, ligar o flutuante só mudava uma flag
+ * e ninguém mandava montar a janela; (2) addView que falhava deixava
+ * a referência da view viva, bloqueando qualquer nova tentativa;
+ * (3) a confirmação usava "serviço rodando" como se fosse "bolinha
+ * visível".
+ */
+public class ServicoBolha extends Service {
+
+    private static final String CANAL = "jarvis_ouvindo";
+    private static final int ID_NOTIFICACAO = 4214;
+    private static final long INTERVALO_VIGIA_MS = 1500;
+
+    private WindowManager janela;
+    private FrameLayout bolha;
+    private OrbView esfera;
+    private WindowManager.LayoutParams parametros;
+    /** addView deu certo e a janela está no WindowManager. */
+    private boolean bolhaMontada = false;
+    /** Ciclos seguidos com a janela anexada mas ainda sem layout (largura 0). */
+    private int ciclosSemLayout = 0;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Runnable pulsoMic;
+    private Runnable vigia;
+    private BroadcastReceiver receptorTela;
+
+    // ----- personagem flutuante (2.1.8) -----
+    /** Visual atual da janela: personagem (true) ou esfera (false). */
+    private boolean visualPersonagem = false;
+    private int alturaPersonagemAtualDp = 0;
+    private int larguraJanela = 0;
+    private int alturaJanela = 0;
+    private FrameLayout corpoPersonagem;
+    private ImageView imagemPersonagem;
+    private VisaoPersonagem.BocaView bocaPersonagem;
+    private VisaoPersonagem.BracosView bracosPersonagem;
+    private double aberturaBocaAtual = 0;
+    private long inicioAnimacaoMs = 0;
+    private ValueAnimator animadorPulo;
+    private android.media.SoundPool sons;
+    private int somEstalo = 0;
+    private int somPulo = 0;
+    /** Posição preservada ao remontar por troca de visual/tamanho. */
+    private int[] posicaoPreservada = null;
+    private static Bitmap bitmapPersonagemCache = null;
+    private static boolean bitmapPersonagemTentado = false;
+
+    // marcador + caminhada até o ponto explicado
+    private VisaoPersonagem.MarcadorView marcador;
+    private WindowManager.LayoutParams parametrosMarcador;
+    private boolean marcadorMontado = false;
+    private ValueAnimator animadorCaminhada;
+    private java.util.List<ApontarTela.Ponto> sequenciaApontamento;
+    private int indiceApontamento = 0;
+    private int casaX = -1;
+    private int casaY = -1;
+    private int ladoApontamento = -1;
+    private boolean apontando = false;
+    private Runnable proximoPassoApontamento;
+
+    /** O serviço de microfone está rodando? (diagnóstico da sessão) */
+    private static volatile boolean rodando = false;
+
+    public static boolean estaRodando() { return rodando; }
+
+    /** A bolinha está de verdade na tela agora? (janela anexada e visível) */
+    public static boolean bolinhaVisivel() { return EstadoBolha.janelaVisivel(); }
+
+    public static boolean permissaoConcedida(Context contexto) {
+        return Settings.canDrawOverlays(contexto);
+    }
+
+    /**
+     * Sobe o serviço de microfone. Tem que ser chamado com o app em
+     * primeiro plano (regra do Android 14 para FGS de microfone): a
+     * MainActivity chama ao LIGAR o Mix, nunca em segundo plano.
+     * Devolve false (sem derrubar o app) se o sistema recusar.
+     */
+    public static boolean iniciar(Context contexto) {
+        try {
+            Intent i = new Intent(contexto, ServicoBolha.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                contexto.startForegroundService(i);
+            } else {
+                contexto.startService(i);
+            }
+            return true;
+        } catch (Throwable t) {
+            RegistroErros.registrar(contexto, "bolha: iniciar serviço", t);
+            return false;
+        }
+    }
+
+    public static void parar(Context contexto) {
+        contexto.stopService(new Intent(contexto, ServicoBolha.class));
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        criarCanal();
+        if (!subirPrimeiroPlano()) {
+            stopSelf();
+            return;
+        }
+        rodando = true;
+        EstadoBolha.definirOuvinte(estado -> handler.post(() -> {
+            aplicarEstado(estado);
+            atualizarNotificacao(estado);
+        }));
+        EstadoBolha.definirAoSincronizar(
+                () -> handler.post(() -> sincronizarBolha("pedido da tela")));
+        EstadoBolha.definirExecutorApontamento(new EstadoBolha.ExecutorApontamento() {
+            @Override public void apontar(java.util.List<ApontarTela.Ponto> pontos) {
+                handler.post(() -> iniciarApontamento(pontos));
+            }
+            @Override public void cancelar() {
+                handler.post(() -> cancelarApontamento("cancelado pela tela"));
+            }
+        });
+        registrarReceptorTela();
+        carregarSons();
+        sincronizarBolha("criação do serviço");
+        aplicarEstado(EstadoBolha.atual());
+        iniciarPulsoMic();
+        iniciarVigia();
+        RegistroErros.evento(this, "bolha",
+                "serviço de microfone iniciado (FGS microphone; sobreposição="
+                        + (permissaoConcedida(this) ? "permitida" : "NÃO permitida")
+                        + " flutuante=" + (EstadoBolha.flutuanteHabilitado() ? "ligado" : "desligado")
+                        + " bolinha=" + (EstadoBolha.janelaVisivel() ? "visível" : "oculta") + ")");
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        // startForegroundService exige startForeground a cada chamada;
+        // repetir é inofensivo e mantém o contrato do Android 14.
+        subirPrimeiroPlano();
+        sincronizarBolha("onStartCommand");
+        return START_STICKY;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration novaConfig) {
+        super.onConfigurationChanged(novaConfig);
+        // Rotação/troca de tela: a vigia reposiciona a bolinha na hora.
+        sincronizarBolha("mudança de configuração (rotação/tela)");
+    }
+
+    @Override
+    public void onDestroy() {
+        rodando = false;
+        EstadoBolha.definirOuvinte(null);
+        EstadoBolha.definirAoSincronizar(null);
+        EstadoBolha.definirExecutorApontamento(null);
+        cancelarApontamento("serviço encerrado");
+        removerMarcador();
+        if (animadorPulo != null) animadorPulo.cancel();
+        if (sons != null) { sons.release(); sons = null; }
+        if (pulsoMic != null) handler.removeCallbacks(pulsoMic);
+        if (vigia != null) handler.removeCallbacks(vigia);
+        if (receptorTela != null) {
+            try { unregisterReceiver(receptorTela); } catch (Exception ignored) {}
+            receptorTela = null;
+        }
+        removerBolha("serviço encerrado");
+        RegistroErros.evento(this, "bolha", "serviço da bolinha encerrado");
+        super.onDestroy();
+    }
+
+    private boolean subirPrimeiroPlano() {
+        try {
+            Notification notificacao = montarNotificacao(EstadoBolha.atual());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(ID_NOTIFICACAO, notificacao,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else {
+                startForeground(ID_NOTIFICACAO, notificacao);
+            }
+            return true;
+        } catch (Throwable t) {
+            // Sem FGS de microfone o Android cala a captura em segundo
+            // plano: registra o motivo exato em vez de fingir que subiu.
+            RegistroErros.registrar(this, "bolha: startForeground microfone", t);
+            return false;
+        }
+    }
+
+    /** Bloquear/desbloquear a tela pode derrubar a janela: confere na hora. */
+    private void registrarReceptorTela() {
+        receptorTela = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context contexto, Intent intent) {
+                sincronizarBolha("tela ligou/desbloqueou");
+            }
+        };
+        IntentFilter filtro = new IntentFilter();
+        filtro.addAction(Intent.ACTION_SCREEN_ON);
+        filtro.addAction(Intent.ACTION_USER_PRESENT);
+        try {
+            registerReceiver(receptorTela, filtro);
+        } catch (Exception e) {
+            RegistroErros.registrar(this, "bolha: receptor de tela", e);
+            receptorTela = null;
+        }
+    }
+
+    // ---------- notificação ----------
+
+    private void criarCanal() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        NotificationChannel canal = new NotificationChannel(CANAL, "Mix ouvindo",
+                NotificationManager.IMPORTANCE_LOW);
+        canal.setDescription("Mantém o Mix ouvindo enquanto a bolinha está visível");
+        canal.setShowBadge(false);
+        nm.createNotificationChannel(canal);
+    }
+
+    private Notification montarNotificacao(EstadoBolha.Estado estado) {
+        Intent abrir = new Intent(this, MainActivity.class);
+        abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent toque = PendingIntent.getActivity(this, 0, abrir,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CANAL)
+                : new Notification.Builder(this);
+        return b.setSmallIcon(R.drawable.ic_notificacao)
+                .setContentTitle(EstadoBolha.textoNotificacao(estado))
+                .setContentText("Microfone aberto enquanto a bolinha estiver visível. "
+                        + "Toque para abrir o Mix.")
+                .setContentIntent(toque)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build();
+    }
+
+    private void atualizarNotificacao(EstadoBolha.Estado estado) {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(ID_NOTIFICACAO, montarNotificacao(estado));
+    }
+
+    // ---------- bolinha + vigia (2.1.7) ----------
+
+    private int dp(int valor) {
+        return Math.round(valor * getResources().getDisplayMetrics().density);
+    }
+
+    private void iniciarVigia() {
+        vigia = new Runnable() {
+            @Override public void run() {
+                sincronizarBolha("vigia");
+                handler.postDelayed(this, INTERVALO_VIGIA_MS);
+            }
+        };
+        handler.postDelayed(vigia, INTERVALO_VIGIA_MS);
+    }
+
+    /**
+     * Garante o estado certo da janela: monta se devia estar visível e
+     * não está, remonta se o sistema removeu/quebrou, reposiciona se
+     * saiu da tela, remove se o flutuante foi desligado ou a permissão
+     * caiu. Toda decisão e falha vai para o diagnóstico.
+     */
+    private void sincronizarBolha(String origem) {
+        boolean permissao = permissaoConcedida(this);
+        boolean deveMostrar = EstadoBolha.deveMostrarBolha(
+                true, EstadoBolha.flutuanteHabilitado(), permissao)
+                && !EstadoBolha.ocultarNoApp();
+        boolean temJanela = bolha != null && bolhaMontada;
+        boolean anexada = bolha != null && bolha.isAttachedToWindow();
+        boolean visivel = bolha != null && bolha.getVisibility() == View.VISIBLE;
+        int largura = bolha != null ? bolha.getWidth() : 0;
+        if (temJanela && anexada && largura <= 0) ciclosSemLayout++;
+        else ciclosSemLayout = 0;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        boolean posicaoOk = parametros != null && EstadoBolha.posicaoDentroDaTelaWH(
+                parametros.x, parametros.y, m.widthPixels, m.heightPixels,
+                larguraJanela > 0 ? larguraJanela : dp(72),
+                alturaJanela > 0 ? alturaJanela : dp(72));
+        EstadoBolha.AcaoVigia acao = EstadoBolha.acaoVigia(
+                deveMostrar, temJanela, anexada, visivel, largura, ciclosSemLayout, posicaoOk);
+        // Troca de visual (personagem <-> bolinha) ou de tamanho: remonta
+        // na mesma posição, sem esperar a janela quebrar.
+        boolean visualDesejado = EstadoBolha.estiloPersonagem() && bitmapPersonagem() != null;
+        if (acao == EstadoBolha.AcaoVigia.NADA && temJanela
+                && (visualDesejado != visualPersonagem
+                        || (visualPersonagem
+                                && EstadoBolha.alturaPersonagemDp() != alturaPersonagemAtualDp))) {
+            acao = EstadoBolha.AcaoVigia.REMONTAR;
+            if (parametros != null) posicaoPreservada = new int[]{parametros.x, parametros.y};
+            RegistroErros.evento(this, "bolha",
+                    "vigia (" + origem + "): troca de visual/tamanho pedida; remontando");
+        }
+        switch (acao) {
+            case MONTAR: {
+                boolean ok = montarBolha();
+                RegistroErros.evento(this, "bolha",
+                        "vigia (" + origem + "): montar bolinha -> " + (ok ? "visível" : "FALHOU")
+                                + " (sobreposição=" + permissao + ")");
+                break;
+            }
+            case REMONTAR: {
+                RegistroErros.evento(this, "bolha",
+                        "vigia (" + origem + "): bolinha sumiu/quebrou (anexada=" + anexada
+                                + " visível=" + visivel + " largura=" + largura
+                                + " ciclosSemLayout=" + ciclosSemLayout + "); remontando");
+                removerBolha("vigia: janela quebrada");
+                boolean ok = montarBolha();
+                RegistroErros.evento(this, "bolha",
+                        "vigia (" + origem + "): remontagem -> " + (ok ? "visível" : "FALHOU"));
+                break;
+            }
+            case REPOSICIONAR: {
+                int[] pos = EstadoBolha.limitarPosicaoWH(
+                        parametros.x, parametros.y, m.widthPixels, m.heightPixels,
+                        larguraJanela > 0 ? larguraJanela : dp(72),
+                        alturaJanela > 0 ? alturaJanela : dp(72));
+                parametros.x = pos[0];
+                parametros.y = pos[1];
+                try {
+                    janela.updateViewLayout(bolha, parametros);
+                    RegistroErros.evento(this, "bolha",
+                            "vigia (" + origem + "): bolinha reposicionada para dentro da tela ("
+                                    + pos[0] + "," + pos[1] + ")");
+                } catch (Exception e) {
+                    RegistroErros.registrar(this, "bolha: reposicionar", e);
+                    removerBolha("vigia: reposicionar falhou");
+                    montarBolha();
+                }
+                break;
+            }
+            case REMOVER:
+                removerBolha(permissao
+                        ? "modo flutuante desligado" : "permissão de sobreposição removida");
+                RegistroErros.evento(this, "bolha",
+                        "vigia (" + origem + "): bolinha oculta (sobreposição=" + permissao
+                                + " flutuante=" + EstadoBolha.flutuanteHabilitado()
+                                + "); microfone continua");
+                break;
+            default:
+                break;
+        }
+        EstadoBolha.definirJanelaVisivel(
+                deveMostrar && bolhaMontada && bolha != null
+                        && bolha.isAttachedToWindow() && bolha.getVisibility() == View.VISIBLE);
+    }
+
+    /** Monta a janela da bolinha. True só com addView confirmado. */
+    private boolean montarBolha() {
+        if (!permissaoConcedida(this)) {
+            RegistroErros.evento(this, "bolha",
+                    "montar bolinha: sem permissão de sobreposição (canDrawOverlays=false)");
+            return false;
+        }
+        if (!EstadoBolha.flutuanteHabilitado()) return false;
+        janela = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (janela == null) {
+            RegistroErros.evento(this, "bolha", "montar bolinha: WindowManager indisponível");
+            return false;
+        }
+
+        // Visual (2.1.8): personagem do Rosielson em pé, ou a esfera
+        // (reserva quando a imagem não está no build ou ele pede a bolinha).
+        Bitmap bitmap = bitmapPersonagem();
+        boolean personagem = EstadoBolha.estiloPersonagem() && bitmap != null;
+        if (EstadoBolha.estiloPersonagem() && bitmap == null) {
+            RegistroErros.evento(this, "bolha",
+                    "personagem pedido, mas a imagem não está no build: usando a esfera");
+        }
+        FrameLayout nova = new FrameLayout(this);
+        OrbView novaEsfera = null;
+        FrameLayout novoCorpo = null;
+        ImageView novaImagem = null;
+        VisaoPersonagem.BocaView novaBoca = null;
+        VisaoPersonagem.BracosView novaBracos = null;
+        int largura;
+        int altura;
+        if (personagem) {
+            altura = dp(EstadoBolha.alturaPersonagemDp());
+            largura = PersonagemFlutuante.larguraParaAltura(altura);
+            novoCorpo = new FrameLayout(this);
+            novaImagem = new ImageView(this);
+            novaImagem.setImageBitmap(bitmap);
+            novaImagem.setScaleType(ImageView.ScaleType.FIT_XY);
+            novoCorpo.addView(novaImagem, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            novaBracos = new VisaoPersonagem.BracosView(this);
+            novoCorpo.addView(novaBracos, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            novaBoca = new VisaoPersonagem.BocaView(this);
+            novoCorpo.addView(novaBoca, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            nova.addView(novoCorpo, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            nova.setElevation(dp(8));
+        } else {
+            largura = dp(72);
+            altura = dp(72);
+            GradientDrawable fundo = new GradientDrawable();
+            fundo.setShape(GradientDrawable.OVAL);
+            fundo.setColor(0xE60B1220);
+            fundo.setStroke(dp(2), 0xFF38E1FF);
+            nova.setBackground(fundo);
+            nova.setElevation(dp(8));
+            novaEsfera = new OrbView(this);
+            FrameLayout.LayoutParams lpEsfera = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+            lpEsfera.setMargins(dp(6), dp(6), dp(6), dp(6));
+            nova.addView(novaEsfera, lpEsfera);
+            novaEsfera.retomarAnimacao();
+        }
+
+        WindowManager.LayoutParams novos = new WindowManager.LayoutParams(
+                largura, altura,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        novos.gravity = Gravity.TOP | Gravity.START;
+        android.util.DisplayMetrics metricas = getResources().getDisplayMetrics();
+        int baseX = posicaoPreservada != null ? posicaoPreservada[0]
+                : metricas.widthPixels - largura - dp(12);
+        int baseY = posicaoPreservada != null ? posicaoPreservada[1] : dp(160);
+        posicaoPreservada = null;
+        int[] pos = EstadoBolha.limitarPosicaoWH(
+                baseX, baseY, metricas.widthPixels, metricas.heightPixels, largura, altura);
+        novos.x = pos[0];
+        novos.y = pos[1];
+
+        nova.setOnTouchListener(new ToqueBolha());
+        try {
+            janela.addView(nova, novos);
+        } catch (Exception e) {
+            // Sem zumbi: referência limpa para a vigia tentar de novo.
+            RegistroErros.registrar(this, "bolha: addView falhou (sobreposição="
+                    + permissaoConcedida(this) + " pos=" + novos.x + "," + novos.y
+                    + " tamanho=" + largura + "x" + altura + ")", e);
+            bolha = null;
+            esfera = null;
+            corpoPersonagem = null;
+            imagemPersonagem = null;
+            bocaPersonagem = null;
+            bracosPersonagem = null;
+            parametros = null;
+            bolhaMontada = false;
+            EstadoBolha.definirJanelaVisivel(false);
+            return false;
+        }
+        bolha = nova;
+        esfera = novaEsfera;
+        corpoPersonagem = novoCorpo;
+        imagemPersonagem = novaImagem;
+        bocaPersonagem = novaBoca;
+        bracosPersonagem = novaBracos;
+        visualPersonagem = personagem;
+        alturaPersonagemAtualDp = personagem ? EstadoBolha.alturaPersonagemDp() : 0;
+        larguraJanela = largura;
+        alturaJanela = altura;
+        parametros = novos;
+        bolhaMontada = true;
+        ciclosSemLayout = 0;
+        inicioAnimacaoMs = System.currentTimeMillis();
+        EstadoBolha.definirJanelaVisivel(true);
+        aplicarEstado(EstadoBolha.atual());
+        if (personagem && EstadoBolha.consumirPuloEntradaPendente()) {
+            animarPuloEntrada();
+        }
+        RegistroErros.evento(this, "bolha",
+                (personagem ? "personagem montado e visível" : "bolinha montada e visível")
+                        + " (pos=" + novos.x + "," + novos.y
+                        + " tamanho=" + largura + "x" + altura + " tela=" + metricas.widthPixels
+                        + "x" + metricas.heightPixels + ")");
+        return true;
+    }
+
+    /** Imagem do personagem (assets/personagem.png), carregada uma vez. */
+    private Bitmap bitmapPersonagem() {
+        if (!bitmapPersonagemTentado) {
+            bitmapPersonagemTentado = true;
+            try (java.io.InputStream entrada = getAssets().open("personagem.png")) {
+                bitmapPersonagemCache = BitmapFactory.decodeStream(entrada);
+            } catch (Exception e) {
+                bitmapPersonagemCache = null;
+                RegistroErros.registrar(this, "bolha: carregar personagem.png", e);
+            }
+        }
+        return bitmapPersonagemCache;
+    }
+
+    /** A imagem do personagem está disponível neste build? */
+    public static boolean personagemDisponivel(Context contexto) {
+        try (java.io.InputStream entrada = contexto.getAssets().open("personagem.png")) {
+            return entrada != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void removerBolha(String motivo) {
+        if (janela != null && bolha != null && bolhaMontada) {
+            try { janela.removeView(bolha); } catch (Exception ignored) {}
+        }
+        bolha = null;
+        esfera = null;
+        corpoPersonagem = null;
+        imagemPersonagem = null;
+        bocaPersonagem = null;
+        bracosPersonagem = null;
+        parametros = null;
+        bolhaMontada = false;
+        ciclosSemLayout = 0;
+        EstadoBolha.definirJanelaVisivel(false);
+        RegistroErros.evento(this, "bolha", "bolinha removida: " + motivo);
+    }
+
+    private void aplicarEstado(EstadoBolha.Estado estado) {
+        if (esfera != null) esfera.definirEstadoVisual(EstadoBolha.visual(estado));
+    }
+
+    /**
+     * Laço de animação (50 ms): a esfera pulsa com o microfone; o
+     * personagem respira, balança conforme o estado, mexe a boca com a
+     * amplitude da fala e o marcador pulsa enquanto aponta.
+     */
+    private void iniciarPulsoMic() {
+        pulsoMic = new Runnable() {
+            @Override public void run() {
+                animarQuadro();
+                handler.postDelayed(this, 50);
+            }
+        };
+        handler.post(pulsoMic);
+    }
+
+    private void animarQuadro() {
+        if (esfera != null) esfera.definirNivelMic(EstadoBolha.nivelMic());
+        if (marcador != null && marcadorMontado) {
+            marcador.avancarPulso((System.currentTimeMillis() % 1200) / 1200.0);
+        }
+        if (corpoPersonagem == null) return;
+        long agora = System.currentTimeMillis();
+        double t = (agora - inicioAnimacaoMs) / 1000.0;
+        EstadoBolha.Estado estado = EstadoBolha.atual();
+        PersonagemFlutuante.Expressao expressao = PersonagemFlutuante.expressao(estado);
+        boolean andando = animadorCaminhada != null && animadorCaminhada.isRunning();
+        double inclinacao = apontando
+                ? PersonagemFlutuante.inclinacaoApontando(ladoApontamento)
+                : expressao.inclinacaoGraus;
+        double balanco = expressao.balancoAmpGraus
+                * Math.sin(t * 2 * Math.PI * 1000.0 / expressao.balancoPeriodoMs);
+        corpoPersonagem.setRotation((float) (inclinacao + balanco));
+        double escala = 1.0 + expressao.respiracaoEscala * Math.sin(t * 2 * Math.PI / 3.4);
+        corpoPersonagem.setScaleX((float) escala);
+        corpoPersonagem.setScaleY((float) escala);
+        if (!andando) {
+            // falando: leve sobe-e-desce acompanhando a fala
+            double sobe = estado == EstadoBolha.Estado.FALANDO
+                    ? Math.sin(t * 2 * Math.PI * 2.2) * dp(1) : 0;
+            corpoPersonagem.setTranslationY((float) sobe);
+        }
+        // boca: amplitude real da fala (Live/Gemini) ou envelope do texto
+        double amplitude = expressao.bocaAtiva ? EstadoBolha.amplitudeFala() : 0;
+        aberturaBocaAtual = PersonagemFlutuante.aberturaBoca(amplitude, aberturaBocaAtual);
+        if (bocaPersonagem != null) bocaPersonagem.definirAbertura(aberturaBocaAtual);
+        // gestos dos braços acompanhando a fala/estado (2.1.8)
+        if (bracosPersonagem != null) {
+            PersonagemFlutuante.Gesto gesto = PersonagemFlutuante.gestoPara(
+                    estado, apontando, EstadoBolha.gestoEspecial());
+            double fase = (t * 1.3) % 1.0;
+            bracosPersonagem.definirGesto(gesto, fase, ladoApontamento);
+            if (gesto == PersonagemFlutuante.Gesto.COMEMORANDO && !andando) {
+                corpoPersonagem.setTranslationY(
+                        (float) (-Math.abs(Math.sin(t * Math.PI * 3)) * dp(6)));
+            }
+        }
+    }
+
+    // ---------- sons discretos + pulos (2.1.8) ----------
+
+    private void carregarSons() {
+        try {
+            sons = new android.media.SoundPool.Builder().setMaxStreams(2).build();
+            somEstalo = sons.load(this, R.raw.estalo, 1);
+            somPulo = sons.load(this, R.raw.pulo, 1);
+        } catch (Exception e) {
+            RegistroErros.registrar(this, "bolha: carregar sons de efeito", e);
+            sons = null;
+        }
+    }
+
+    private void tocarSom(int som) {
+        if (sons == null || som == 0 || !EstadoBolha.sonsEfeito()) return;
+        try { sons.play(som, 0.5f, 0.5f, 1, 0, 1f); } catch (Exception ignored) {}
+    }
+
+    /**
+     * Entrada com estilo: estala os dedos e pula do aplicativo para a
+     * tela — prepara (encolhe), pula em arco e aterrissa com quique.
+     */
+    private void animarPuloEntrada() {
+        if (corpoPersonagem == null) return;
+        tocarSom(somEstalo);
+        if (animadorPulo != null) animadorPulo.cancel();
+        animadorPulo = ValueAnimator.ofFloat(0f, 1f);
+        animadorPulo.setDuration(720);
+        animadorPulo.addUpdateListener(animacao -> {
+            float f = (Float) animacao.getAnimatedValue();
+            if (corpoPersonagem == null) return;
+            if (f < 0.18f) {
+                // prepara: encolhe um pouco
+                float preparo = f / 0.18f;
+                corpoPersonagem.setScaleY(1f - 0.12f * preparo);
+                corpoPersonagem.setScaleX(1f + 0.05f * preparo);
+                corpoPersonagem.setTranslationY(0f);
+            } else if (f < 0.75f) {
+                // pula em arco, crescendo até o tamanho final
+                float voo = (f - 0.18f) / 0.57f;
+                double arco = PersonagemFlutuante.arcoPulo(voo);
+                corpoPersonagem.setTranslationY((float) (-arco * dp(56)));
+                float escala = 0.55f + 0.45f * voo;
+                corpoPersonagem.setScaleX(escala);
+                corpoPersonagem.setScaleY(escala);
+                if (voo > 0.05f && voo < 0.12f) tocarSom(somPulo);
+            } else {
+                // aterrissa com quique
+                float pouso = (f - 0.75f) / 0.25f;
+                corpoPersonagem.setTranslationY(0f);
+                corpoPersonagem.setScaleX(1f);
+                corpoPersonagem.setScaleY((float) PersonagemFlutuante.quiquePouso(pouso));
+            }
+        });
+        animadorPulo.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (corpoPersonagem != null) {
+                    corpoPersonagem.setScaleX(1f);
+                    corpoPersonagem.setScaleY(1f);
+                    corpoPersonagem.setTranslationY(0f);
+                }
+            }
+        });
+        animadorPulo.start();
+    }
+
+    /** Pouso ao soltar depois de arrastar: pulinho curto com quique. */
+    private void animarPouso() {
+        if (corpoPersonagem == null) return;
+        tocarSom(somPulo);
+        if (animadorPulo != null) animadorPulo.cancel();
+        animadorPulo = ValueAnimator.ofFloat(0f, 1f);
+        animadorPulo.setDuration(340);
+        animadorPulo.addUpdateListener(animacao -> {
+            float f = (Float) animacao.getAnimatedValue();
+            if (corpoPersonagem == null) return;
+            corpoPersonagem.setTranslationY(
+                    (float) (-PersonagemFlutuante.arcoPulo(f) * dp(10)));
+            corpoPersonagem.setScaleY((float) PersonagemFlutuante.quiquePouso(f));
+        });
+        animadorPulo.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (corpoPersonagem != null) {
+                    corpoPersonagem.setScaleY(1f);
+                    corpoPersonagem.setTranslationY(0f);
+                }
+            }
+        });
+        animadorPulo.start();
+    }
+
+    /** Pulo de volta para dentro do aplicativo (toque no personagem). */
+    private void animarVoltaAoApp(Runnable aoTerminar) {
+        if (corpoPersonagem == null || parametros == null) {
+            aoTerminar.run();
+            return;
+        }
+        tocarSom(somPulo);
+        if (animadorPulo != null) animadorPulo.cancel();
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        final int inicioX = parametros.x;
+        final int inicioY = parametros.y;
+        final int destinoX = (m.widthPixels - larguraJanela) / 2;
+        final int destinoY = (m.heightPixels - alturaJanela) / 2;
+        animadorPulo = ValueAnimator.ofFloat(0f, 1f);
+        animadorPulo.setDuration(420);
+        animadorPulo.setInterpolator(new AccelerateDecelerateInterpolator());
+        animadorPulo.addUpdateListener(animacao -> {
+            float f = (Float) animacao.getAnimatedValue();
+            if (parametros == null || bolha == null) return;
+            parametros.x = Math.round(inicioX + (destinoX - inicioX) * f);
+            parametros.y = Math.round(inicioY + (destinoY - inicioY) * f
+                    - (float) (PersonagemFlutuante.arcoPulo(f) * dp(40)));
+            try { janela.updateViewLayout(bolha, parametros); } catch (Exception ignored) {}
+            if (corpoPersonagem != null) {
+                float escala = 1f - 0.6f * f;
+                corpoPersonagem.setScaleX(escala);
+                corpoPersonagem.setScaleY(escala);
+                corpoPersonagem.setAlpha(1f - 0.5f * f);
+            }
+        });
+        animadorPulo.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelado = false;
+            @Override public void onAnimationCancel(android.animation.Animator a) { cancelado = true; }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (!cancelado) aoTerminar.run();
+            }
+        });
+        animadorPulo.start();
+    }
+
+    // ---------- caminhada + apontamento (2.1.8) ----------
+
+    /** Anda/desliza até (x,y) com balanço de passos; avisa ao chegar. */
+    private void andarPara(int destinoX, int destinoY, Runnable aoChegar) {
+        if (parametros == null || bolha == null) {
+            if (aoChegar != null) aoChegar.run();
+            return;
+        }
+        if (animadorCaminhada != null) animadorCaminhada.cancel();
+        final int inicioX = parametros.x;
+        final int inicioY = parametros.y;
+        int distancia = PersonagemFlutuante.distancia(inicioX, inicioY, destinoX, destinoY);
+        if (distancia < dp(6)) {
+            parametros.x = destinoX;
+            parametros.y = destinoY;
+            try { janela.updateViewLayout(bolha, parametros); } catch (Exception ignored) {}
+            if (aoChegar != null) aoChegar.run();
+            return;
+        }
+        float densidade = getResources().getDisplayMetrics().density;
+        long duracao = PersonagemFlutuante.duracaoMovimentoMs(distancia, densidade);
+        final int passos = Math.max(2, (int) (duracao / 180));
+        animadorCaminhada = ValueAnimator.ofFloat(0f, 1f);
+        animadorCaminhada.setDuration(duracao);
+        animadorCaminhada.setInterpolator(new AccelerateDecelerateInterpolator());
+        animadorCaminhada.addUpdateListener(animacao -> {
+            float fracao = (Float) animacao.getAnimatedValue();
+            parametros.x = Math.round(inicioX + (destinoX - inicioX) * fracao);
+            parametros.y = Math.round(inicioY + (destinoY - inicioY) * fracao);
+            try { janela.updateViewLayout(bolha, parametros); } catch (Exception ignored) {}
+            if (corpoPersonagem != null) {
+                // passos: sobe e desce curtinho, inclinado na direção
+                double passo = Math.abs(Math.sin(fracao * Math.PI * passos));
+                corpoPersonagem.setTranslationY((float) (-passo * dp(3)));
+                corpoPersonagem.setRotation(destinoX >= inicioX ? 4f : -4f);
+            }
+        });
+        animadorCaminhada.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelado = false;
+            @Override public void onAnimationCancel(android.animation.Animator a) { cancelado = true; }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (corpoPersonagem != null) corpoPersonagem.setTranslationY(0f);
+                if (!cancelado && aoChegar != null) aoChegar.run();
+            }
+        });
+        animadorCaminhada.start();
+    }
+
+    /** Mostra o marcador luminoso sobre o ponto (px,py) da tela. */
+    private void mostrarMarcador(int px, int py, int lado) {
+        removerMarcador();
+        if (janela == null) janela = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (janela == null) return;
+        int tamanho = dp(120);
+        marcador = new VisaoPersonagem.MarcadorView(this);
+        marcador.definirLado(lado);
+        parametrosMarcador = new WindowManager.LayoutParams(
+                tamanho, tamanho,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        parametrosMarcador.gravity = Gravity.TOP | Gravity.START;
+        parametrosMarcador.x = px - tamanho / 2;
+        parametrosMarcador.y = py - tamanho / 2;
+        try {
+            janela.addView(marcador, parametrosMarcador);
+            marcadorMontado = true;
+        } catch (Exception e) {
+            RegistroErros.registrar(this, "bolha: addView do marcador", e);
+            marcador = null;
+            marcadorMontado = false;
+        }
+    }
+
+    private void removerMarcador() {
+        if (janela != null && marcador != null && marcadorMontado) {
+            try { janela.removeView(marcador); } catch (Exception ignored) {}
+        }
+        marcador = null;
+        parametrosMarcador = null;
+        marcadorMontado = false;
+    }
+
+    /**
+     * Sequência de apontamento: o personagem anda até cada ponto da
+     * explicação, para ao lado sem cobrir o elemento, o marcador fica
+     * sobre o ponto enquanto aquela frase é falada, e no fim ele volta
+     * para onde estava. Arrastar o personagem cancela (ele fica onde o
+     * Rosielson deixar).
+     */
+    private void iniciarApontamento(java.util.List<ApontarTela.Ponto> pontos) {
+        if (pontos == null || pontos.isEmpty() || !bolhaMontada || parametros == null) return;
+        cancelarApontamento("nova sequência");
+        sequenciaApontamento = pontos;
+        indiceApontamento = 0;
+        casaX = parametros.x;
+        casaY = parametros.y;
+        apontando = true;
+        RegistroErros.evento(this, "bolha",
+                "apontamento: " + pontos.size() + " ponto(s) para explicar");
+        passoApontamento();
+    }
+
+    private void passoApontamento() {
+        if (!apontando || sequenciaApontamento == null
+                || indiceApontamento >= sequenciaApontamento.size()) {
+            terminarApontamento();
+            return;
+        }
+        ApontarTela.Ponto ponto = sequenciaApontamento.get(indiceApontamento);
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int px = (int) Math.round(ponto.x * m.widthPixels);
+        int py = (int) Math.round(ponto.y * m.heightPixels);
+        int[] destino = PersonagemFlutuante.destinoAoLado(
+                px, py, m.widthPixels, m.heightPixels, larguraJanela, alturaJanela, dp(10));
+        ladoApontamento = destino[2];
+        andarPara(destino[0], destino[1], () -> {
+            if (!apontando) return;
+            mostrarMarcador(px, py, ladoApontamento);
+            long espera = ApontarTela.duracaoFraseMs(ponto.frase);
+            proximoPassoApontamento = () -> {
+                indiceApontamento++;
+                passoApontamento();
+            };
+            handler.postDelayed(proximoPassoApontamento, espera);
+        });
+    }
+
+    private void terminarApontamento() {
+        apontando = false;
+        sequenciaApontamento = null;
+        removerMarcador();
+        if (casaX >= 0 && parametros != null) {
+            andarPara(casaX, casaY, null);
+        }
+        casaX = -1;
+        casaY = -1;
+    }
+
+    private void cancelarApontamento(String motivo) {
+        if (!apontando && sequenciaApontamento == null) return;
+        apontando = false;
+        sequenciaApontamento = null;
+        if (proximoPassoApontamento != null) {
+            handler.removeCallbacks(proximoPassoApontamento);
+            proximoPassoApontamento = null;
+        }
+        if (animadorCaminhada != null) animadorCaminhada.cancel();
+        removerMarcador();
+        casaX = -1;
+        casaY = -1;
+        RegistroErros.evento(this, "bolha", "apontamento cancelado: " + motivo);
+    }
+
+    private void abrirMix() {
+        Intent i = new Intent(this, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(i);
+    }
+
+    private void vibrarCurto() {
+        try {
+            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (v == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                v.vibrate(40);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** Arrastar move; toque abre o Mix; toque longo pausa/retoma. */
+    private final class ToqueBolha implements View.OnTouchListener {
+        private int xInicial, yInicial;
+        private float toqueX, toqueY;
+        private long inicioMs;
+        private boolean longoDisparado;
+
+        @Override
+        public boolean onTouch(View v, MotionEvent evento) {
+            if (parametros == null || bolha == null) return false;
+            switch (evento.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    xInicial = parametros.x;
+                    yInicial = parametros.y;
+                    toqueX = evento.getRawX();
+                    toqueY = evento.getRawY();
+                    inicioMs = System.currentTimeMillis();
+                    longoDisparado = false;
+                    handler.postDelayed(() -> {
+                        int desloc = deslocamento(evento);
+                        if (EstadoBolha.ehToqueLongo(
+                                System.currentTimeMillis() - inicioMs, desloc, dp(12))) {
+                            longoDisparado = true;
+                            vibrarCurto();
+                            Runnable pausa = EstadoBolha.aoPedirPausa;
+                            if (pausa != null) pausa.run();
+                        }
+                    }, 480);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    int dx = Math.round(evento.getRawX() - toqueX);
+                    int dy = Math.round(evento.getRawY() - toqueY);
+                    if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) {
+                        // Ele pegou o personagem: cancela a caminhada/apontamento
+                        // e o personagem fica onde ele deixar.
+                        cancelarApontamento("arrastado pelo Rosielson");
+                    }
+                    android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+                    int[] pos = EstadoBolha.limitarPosicaoWH(
+                            xInicial + dx, yInicial + dy, m.widthPixels, m.heightPixels,
+                            larguraJanela > 0 ? larguraJanela : dp(72),
+                            alturaJanela > 0 ? alturaJanela : dp(72));
+                    parametros.x = pos[0];
+                    parametros.y = pos[1];
+                    try { janela.updateViewLayout(bolha, parametros); } catch (Exception ignored) {}
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    long duracao = System.currentTimeMillis() - inicioMs;
+                    int desloc = deslocamento(evento);
+                    if (!longoDisparado && EstadoBolha.ehToque(duracao, desloc, dp(12))) {
+                        // pulo de volta para dentro do aplicativo
+                        animarVoltaAoApp(() -> {
+                            EstadoBolha.definirOcultarNoApp(true);
+                            sincronizarBolha("voltou para o aplicativo");
+                            abrirMix();
+                        });
+                    } else if (desloc > dp(12)) {
+                        // soltou depois de arrastar: pouso com quique
+                        animarPouso();
+                    }
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
+        private int deslocamento(MotionEvent evento) {
+            return Math.round(Math.max(
+                    Math.abs(evento.getRawX() - toqueX), Math.abs(evento.getRawY() - toqueY)));
+        }
+    }
+}

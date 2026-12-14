@@ -27,6 +27,25 @@ O Jarvis também é um assistente pessoal geral: conversa por voz (Gemini Live),
 abre e fecha aplicativos, mexe em arquivos, lê documentos, prepara e-mails e
 pesquisa na web — sempre dentro das permissões que o Rosielson ligar.
 
+## Dois projetos neste repositório
+
+Este repositório guarda **dois projetos irmãos** do Rosielson:
+
+- **Raiz** — o Jarvis do PC (Windows, Python), descrito neste mapa.
+- **`jarvis-celular/`** — o **Mix do celular** (Android, Java; antes
+  chamado Jarvis — na 2.1.8 virou Mix, com o personagem do Rosielson como
+  centro visual; o nome da pasta e do repositório ficaram os mesmos).
+
+Cada projeto tem seus três documentos (`CLAUDE.md`, `PENDENCIAS.md`,
+`CHANGELOG.md`): o mapa do celular é `jarvis-celular/CLAUDE.md`, com as
+pendências em `jarvis-celular/PENDENCIAS.md` e o histórico em
+`jarvis-celular/CHANGELOG.md`. Para mexer no aplicativo do celular, leia
+o mapa dele primeiro. Mudança de comportamento que vale para os dois
+(persona, comandos por intenção, fluxo "aprende isso") deve ser espelhada
+nos dois mapas. Versões novas do celular viram release `vX.Y.Z` neste
+repositório (é dela que o aplicativo se atualiza); a chave de assinatura
+do celular fica fora do Git, guardada com a Muse.
+
 Documentos irmãos deste mapa:
 
 - `PENDENCIAS.md` — o que falta fazer/testar (nasceu praticamente zerado).
@@ -60,6 +79,7 @@ Documentos irmãos deste mapa:
 | `docs/` | Arquitetura, segurança, instalador, guia e curso interativos. |
 | `scripts/` | Geradores das amostras e avisos de voz (uso ocasional, não é o Jarvis rodando). |
 | `examples/` | Exemplo de uso do cérebro de texto. |
+| `jarvis-celular/` | **Projeto irmão: Mix do celular (Android).** Código-fonte, testes e os três documentos próprios (`jarvis-celular/CLAUDE.md` é o mapa dele). |
 
 ### `src/jarvis/` — o código
 

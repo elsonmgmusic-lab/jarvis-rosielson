@@ -7,6 +7,17 @@
 
 ## A fazer
 
+### 0. Celular (Mix): testar a 2.1.8 e criar a release v2.1.8
+- **O que falta:** o teste real da 2.1.8 no POCO (personagem que anda,
+  aponta, gesticula e fala mexendo a boca; entrada com pulo; palavra de
+  ativação "Mix") e a criação da release `v2.1.8` com o APK anexado para a
+  auto-atualização do aplicativo. Detalhe e roteiro em
+  `jarvis-celular/PENDENCIAS.md` (itens 1 e 2 de lá).
+- **Por que está pendente:** a publicação do código do celular nesta
+  pasta `jarvis-celular/` foi concluída em 2026-12-13; o teste no aparelho
+  e a release (passo manual de 1 minuto, a integração não cria release)
+  são do Rosielson.
+
 ### 1. Testar voz e ditado Win+H no Windows do Rosielson
 - **O que falta:** o primeiro teste real no PC dele — conversa por voz,
   "abre o projeto", "baixa as atualizações" e o ditado ("começa a ditar" /

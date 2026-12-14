@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fundo do Jarvis do PC (paleta Aurora): azul-marinho profundo com brilhos ciano/violeta/âmbar. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#05070F"
+                android:centerColor="#070B18"
+                android:endColor="#03040A" />
+        </shape>
+    </item>
+    <item android:top="-240dp" android:left="-90dp" android:right="-90dp" android:bottom="430dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="330dp"
+                android:startColor="#2638E1FF"
+                android:centerColor="#1038E1FF"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+    <item android:top="160dp" android:left="-170dp" android:right="110dp" android:bottom="-320dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="300dp"
+                android:startColor="#1E8B7CFF"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+    <item android:top="60dp" android:left="120dp" android:right="-200dp" android:bottom="-240dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="240dp"
+                android:startColor="#14FFB23F"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+</layer-list>

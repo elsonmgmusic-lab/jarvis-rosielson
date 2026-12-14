@@ -8,6 +8,27 @@ em [docs/DIARIO.md](docs/DIARIO.md).
 
 ## [Não publicado]
 
+### Adicionado (projeto do celular entra no repositório — 2026-12-13)
+
+- **Pasta `jarvis-celular/`**: o código-fonte completo do aplicativo do
+  celular (Android/Java) passou a viver neste mesmo repositório, como
+  projeto irmão do Jarvis do PC, com README próprio e os três documentos
+  (`jarvis-celular/CLAUDE.md`, `jarvis-celular/PENDENCIAS.md`,
+  `jarvis-celular/CHANGELOG.md`). O mapa da raiz aponta para os dois
+  projetos. Binários (bibliotecas, ícones, imagem do personagem, sons)
+  ficam fora do snapshot de texto, registrados com SHA-256 em
+  `jarvis-celular/LIBS-E-RECURSOS.md`; a chave de assinatura continua fora
+  do Git.
+- **Celular 2.1.7**: vigia da janela flutuante — o modo flutuante só
+  confirma depois que a bolinha aparece de verdade na tela (correção do
+  "ativei" sem íconezinho).
+- **Celular 2.1.8 — o Jarvis virou Mix**: nome Mix, personagem do
+  Rosielson como centro visual do app e do modo flutuante (anda até o
+  ponto explicado e aponta, boca sincronizada com a fala, gestos dos
+  braços, entrada com estalo + pulo), palavra de ativação "Mix" com
+  "Jarvis" aceito como apelido. Histórico completo em
+  `jarvis-celular/CHANGELOG.md`.
+
 ### Adicionado (versão Rosielson — programar por voz)
 
 - **Permissão "Programação por voz"** (desligada por padrão) com comandos fixos de voz para o
